@@ -1,4 +1,4 @@
-# Hub-All.luau 使用说明（beta v0.3 Liquid Glass UI）
+# Hub-All.luau 使用说明（beta v0.4 Liquid Glass UI）
 
 > 成品位置：`D:\ds4.1\gh\dist\Hub-All.luau`（2254 行 / 77 KB / 单文件）
 > 来源：`D:\ds4.1\gh\template\` 六个模板合并重构
@@ -49,7 +49,7 @@ v2.1 面板改成 Liquid Glass 视觉：深色磨砂层、青绿/紫色渐变、
 
 ---
 
-## 三、八个页签（131 个控件）
+## 三、八个页签（156 个控件）
 
 ### 角色
 
@@ -68,6 +68,12 @@ v2.1 面板改成 Liquid Glass 视觉：深色磨砂层、青绿/紫色渐变、
 | 体型缩放 + 倍率 | 0.5–3 | 改 Humanoid 的 Body/Head Scale，关掉还原 |
 | 重生 | 按钮 | `Humanoid.Health = 0` |
 | 夜视 / 去雾 | 开关 | 改 Lighting，关掉还原原值 |
+
+**隐身与稳定**：隐身（角色全透明）、防虚空（Y < -20 拉回）、防甩飞（清角速度 + 限速 500）、漂浮（锁高度）、去帽子、清速度。
+
+**动画**：动画速度 0–5（应用后调所有 AnimationTrack）、冻结动画（定格姿势）。
+
+**尺寸**：头部大小 0.5–5、髋高 0–10。
 
 ### 游戏（自动检测）
 
@@ -100,6 +106,9 @@ v2.1 面板改成 Liquid Glass 视觉：深色磨砂层、青绿/紫色渐变、
 - 传送：X/Y/Z 滑条（±4096）+ 六个按钮
   - 坐标 / 鼠标地面 / 最近玩家 / 随机玩家 / 出生点 / 垂直升降 50
 - 「分步传送」默认开：每步 ≤26 studs、0.09s，能过大多数位移校验
+- 穿墙传送：临时关碰撞，沿视角推 30 studs，再恢复
+- 相机：FOV 30–140、最大缩放 0–400、自由相机（WASD + 空格/Ctrl，Shift ×3）、观战指定玩家
+- 姿态：自转（BodyAngularVelocity，1–60）
 
 ### 视觉
 
@@ -115,6 +124,11 @@ v2.1 面板改成 Liquid Glass 视觉：深色磨砂层、青绿/紫色渐变、
 | 清除粒子 | 关掉所有 ParticleEmitter / Smoke / Fire / Sparkles |
 | 锁定第一人称 | `CameraMode = LockFirstPerson` |
 | FOV 圆环 | 跟着瞄准 FOV 变 |
+| X 光 | 地图部件 LocalTransparencyModifier 0.85，角色不受影响 |
+| 部件 ESP | 按名字高亮（chest/button/door/coin/gem/orb/spawn 可选） |
+| 隐藏 BillboardGui | 关掉所有 BillboardGui |
+| 关闭光源 | 关掉 PointLight/SpotLight/SurfaceLight |
+| 恢复默认光照 | 一键还原 Brightness/ClockTime/Ambient/FogEnd |
 
 ### 战斗
 
@@ -154,6 +168,10 @@ v2.1 面板改成 Liquid Glass 视觉：深色磨砂层、青绿/紫色渐变、
 - 玩家列表：刷新 → 下拉选中 → 传送到该玩家
 - 重新加入当前服务器 / 跳转到同游戏其他服务器
 - 一键全关、保存配置
+- 交互触发：附近 ClickDetector（60 studs）、ProximityPrompt
+- 工具：丢下所有工具、装备背包工具、隐藏游戏内其他 GUI
+- 监控：聊天/进出记录（最近 12 条）、管理员监控（名字含 admin/mod/staff 就提示）
+- 刷屏：消息预设 + 次数 + 间隔，可随时停
 
 ### 信息
 
@@ -235,4 +253,10 @@ luau-analyze D:\ds4.1\gh\dist\Hub-All.luau
 - 跳服 `GetPublicServersAsync` 需要 executor 支持 `request`，不支持时退回普通重进
 - 方框 / 追踪线每帧重算，20 人以上房间建议只开轮廓档
 - 游戏档案的关键词匹配可能误命中（比如名字含 `speed` 的地图），属预期
+- 隐身只改本机透明度，别人是否看不见取决于游戏是否服务器同步角色外观
+- X 光扫全图 `GetDescendants`，大地图首次开启会卡 1–2 秒
+- 部件 ESP 每帧全图扫描，地图很复杂时建议只开一会儿
+- 聊天记录依赖旧版 `DefaultChatSystemChatEvents`；纯 TextChatService 的游戏只能记进出
+- 管理员监控是名字关键词启发式，会误报（名字里带 mod 的普通玩家）
+- 刷屏间隔最低 0.5s，太激进会被游戏限流
 - 配置存档需要 `writefile`，没有该函数的 executor 会提示不支持，功能不受影响
