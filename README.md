@@ -1,32 +1,26 @@
-# Hub-All — Roblox 零依赖脚本中心
+# Hub-All — Roblox 零依赖脚本中心（beta v0.2）
 
-单文件、无远程 UI 库、注入即用的脚本中心。六个模块（UI / 功能 / 瞄准 / 穿墙 / 撞墙穿透 / 门洞导航）合并成一个 `.luau`。
+单文件、无远程 UI 库、注入即用的脚本中心。UI / 功能 / 瞄准 / 穿墙 / 门洞导航 / 游戏适配合成一个 `.luau`。
 
 ## 一行用法
 
 ```lua
-loadstring(game:HttpGet("https://is.gd/mb8bqA", true))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/MUC260/hub-all/main/dist/Hub-All.luau", true))()
 ```
 
-备用源（第一个不通就换）：
+jsDelivr 镜像（国内更快，走 CDN 缓存）：
 
-| 短链 | 指向 |
-|---|---|
-| `https://is.gd/mb8bqA` | v2.0 paste.c-net.org 直链 |
-| `https://tinyurl.com/2xrguw8a` | v2.0 备用 |
-| `https://is.gd/rM3M6K` | v2.0 dpaste.com |
-
-最新 UI v2.2： [https://paste.c-net.org/LeapingConnor](https://paste.c-net.org/LeapingConnor)（已逐字节核对下载 111096 B 与本地文件一致）。
-
-多源自动 fallback 的旧版加载器：`dist/loader.luau`，它指向 v2.0；运行 v2.2 请用上方新链接。
+```lua
+loadstring(game:HttpGet("https://cdn.jsdelivr.net/gh/MUC260/hub-all@main/dist/Hub-All.luau", true))()
+```
 
 ## UI 与快捷键
 
-v2.2 是 Liquid Glass 风格：磨砂半透明面板、渐变高光、弹性入场、切页淡入、Toast 提示和常驻运行状态 Dock。
+Liquid Glass 风格：磨砂半透明面板、渐变高光、弹性入场、切页淡入、Toast 提示、常驻运行状态 Dock。
 
 | 键 | 作用 |
 |---|---|
-| `F4` | 显示 / 隐藏主面板（带缩放 + 位移动画） |
+| `F` | 显示 / 隐藏主面板（单个 F 键） |
 | `F2` | 一键关闭全部功能（窗口保留） |
 | `F3` | 保存配置到 `HubAll.json` |
 | 每个功能行右侧 `NONE` | 点击后按任意键，为该功能独立绑定快捷键；`Esc/Backspace` 清除 |
@@ -36,6 +30,24 @@ v2.2 是 Liquid Glass 风格：磨砂半透明面板、渐变高光、弹性入�
 - 玻璃 Toast：`FEATURE ENABLED / DISABLED`；
 - 主面板外的 `RUNNING NOW` 常驻 Dock，只列出当前已启用功能；
 - 快捷键冲突自动从旧功能移除并提示。
+
+## 游戏自动检测
+
+启动时按 `game.PlaceId` 精确匹配，匹配不到再按 `game.Name` 关键词匹配：
+
+| 游戏 | PlaceId | 专属功能 |
+|---|---|---|
+| 自然灾害生存 | 189707 | 传送制高点、传送最近玩家、无敌、跑图速度 |
+| 力量传奇 | 3623096087 | 无限跳、飞行、传送、速度 |
+| 忍者传奇 | 3956818381 | 飞行、无敌、速度 |
+| Doors / 恐怖类 | 关键词 `doors` | ESP、速度、门洞导航 |
+| MM2 / 对抗类 | 关键词 `mm2` | ESP、自动瞄准、速度 |
+
+命中后「游戏」页显示该游戏专属功能；没命中就提示未适配，通用功能照常可用。点「查看支持的游戏列表」打开独立列表界面，能看到全部条目、PlaceId、当前命中状态。
+
+## 已移除
+
+自动撞墙（概率穿透）已删除——它靠服务端位移回弹，成功率不稳定且容易原地转圈。穿墙保留，走「常用 → 穿墙 Noclip」。
 
 卸载：`getgenv().__Hub:Destroy()` —— 关功能、断连接、还原 hook 与约束。
 
@@ -58,7 +70,7 @@ tools/lua_check.py     结构粗检
 - **移动**：BodyVelocity 飞行 / AlignPosition 飞行（互斥）、坐标传送、鼠标点传送、传送到最近玩家、分步传送
 - **视觉**：Highlight 轮廓 ESP、名字/距离/血量 ESP、瞄准 FOV 环
 - **战斗**：silent / camera / mouse 三模式自动瞄准，部位、FOV、距离、提前量、柔和度、隔墙检查、队友过滤；支持相机射线 hook 与 remote hook
-- **穿透**：概率撞墙穿透（自动重试换角度、带统计）、门洞导航（扫描 / 走过去）
+- **穿透**：门洞导航（扫描 / 走过去）；穿墙在「常用」页
 - **信息**：配置保存、一键全关
 
 ## 自检
@@ -75,19 +87,13 @@ luau-analyze dist/Hub-All.luau                       # 静态分析
 
 ```powershell
 # 1. 改 dist/Hub-All.luau，跑一遍上面的自检
-# 2. 上传到任一纯文本直链
-curl.exe -s --data-binary "@dist/Hub-All.luau" https://paste.c-net.org/
-# 3. 缩链
-curl.exe -s "https://is.gd/create.php?format=simple&url=<URL编码后的直链>"
-# 4. 把新短链插到 dist/loader.luau 的 SOURCES 第一行，更新本文件
-# 5. 提交
-git add -A; git commit -m "release: <版本>"
+# 2. 提交并推送
+git add -A; git commit -m "release: <版本>"; git push
+# 3. raw 链接立即生效（jsDelivr 有缓存，需要刷新时用 @版本号 或 @commit）
 ```
 
-长期托管建议推 GitHub，raw 链接比临时 paste 稳：
+raw：`https://raw.githubusercontent.com/MUC260/hub-all/main/dist/Hub-All.luau`
 
-```powershell
-git remote add origin git@github.com:<账号>/<仓库>.git
-git push -u origin main
-# 之后：https://raw.githubusercontent.com/<账号>/<仓库>/main/dist/Hub-All.luau
-```
+jsDelivr：`https://cdn.jsdelivr.net/gh/MUC260/hub-all@main/dist/Hub-All.luau`
+
+`dist/loader.luau` 里的多源 fallback 保留，指向旧 paste 源；日常直接用上面的 raw 链接即可。

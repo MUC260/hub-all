@@ -1,13 +1,13 @@
 --[[
-    Hub-All.luau  —  零依赖一体化脚本中心  v2.2 Liquid Glass UI
+    Hub-All.luau  —  零依赖一体化脚本中心  v0.2 (beta) Liquid Glass UI
     ══════════════════════════════════════════════════════════════════════
     由 D:\ds4.1\gh\template\ 下六个模板合并而成（不是简单拼接，是重构）：
 
       hub-skeleton.luau  →  UI 层：Hub / Tab / Section，纯 Instance 搭建
       features.luau      →  功能层：速度三流派 / 穿墙 / 跳 / 飞 / ESP / 传送 / 无敌 / 环境 / AFK
       aimbot.luau        →  战斗层：silent / camera / mouse 三模式 + FOV 环 + RemoteHook
-      noclip.luau        →  并入「常用」页，不再单独开 HUD 抢 F1
-      walltunnel.luau    →  并入「穿透」页，统计从独立面板搬进 UI 行
+      noclip.luau        →  并入「常用」页的穿墙开关，不再单独开 HUD
+      walltunnel.luau    →  自动撞墙已移除（概率穿墙不稳定，穿墙用 Noclip）
       doorwaynav.luau    →  并入「穿透」页，同上
 
     ── 合并时修掉的四个模板缺陷 ──────────────────────────────────────
@@ -28,7 +28,7 @@
       4) 卸载：getgenv().__Hub:Destroy()   —— 会关功能、断连接、还原 hook
 
     ── 快捷键 ───────────────────────────────────────────────────────
-      F4  显示 / 隐藏窗口
+      F   显示 / 隐藏窗口（单个 F 键）
       F2  一键关闭全部功能（窗口保留）
       F3  保存当前配置（executor 支持 writefile 时）
       每个功能开关和操作按钮都可独立绑定键位
@@ -57,7 +57,7 @@ local Workspace    = workspace
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
-local VERSION  = "2.2"
+local VERSION  = "0.2"
 local SAVE_FILE = "HubAll.json"
 
 local function cam()
@@ -67,7 +67,7 @@ end
 local CFG = {
     Title    = "一体化脚本中心",
     Subtitle = "zero-dependency · v" .. VERSION,
-    Footer   = "F4 面板  ·  F2 全部关闭  ·  F3 保存配置  ·  每个开关可绑定快捷键",
+    Footer   = "F 面板  ·  F2 全部关闭  ·  F3 保存配置  ·  每个开关可绑定快捷键",
     Theme = {
         Bg      = Color3.fromRGB(11, 15, 23),
         Panel   = Color3.fromRGB(15, 21, 32),
@@ -94,8 +94,6 @@ local RT = {
     aimMode   = "silent",
     aimPart   = "Head",
     aimFov    = 220,
-    tunDepth  = 6,
-    tunSpread = 9,
 }
 
 -- 统一清理登记
@@ -974,8 +972,8 @@ function Hub:BindKey(keyCode)
         self:Notify("快捷键冲突，已从「" .. conflict.name .. "」移除", 2.4, false)
     end
 
-    if keyCode == Enum.KeyCode.F2 or keyCode == Enum.KeyCode.F3 or keyCode == Enum.KeyCode.F4 then
-        self:Notify("F2–F4 是面板系统键，换一个按键", 2.2, false)
+    if keyCode == Enum.KeyCode.F or keyCode == Enum.KeyCode.F2 or keyCode == Enum.KeyCode.F3 then
+        self:Notify("F / F2 / F3 是面板系统键，换一个按键", 2.2, false)
         return true
     end
 
@@ -2402,91 +2400,240 @@ function Aim.Stop()
 end
 
 -- ══════════════════════════════════════════════════════════════════════
--- 5. 穿透层：自动撞墙 + 门洞导航
+-- 5. 穿透层：门洞导航（自动撞墙已移除，穿墙走 F.Noclip）
 -- ══════════════════════════════════════════════════════════════════════
-local Tunnel = {
-    on = false, depth = 6, spread = 9,
-    attempts = 0, successes = 0,
-    lastAngle = 0, lastState = "待机",
-    stopped = false,
+local DoorNav = { running = false, status = "待机", lastDoor = nil }
+
+-- ══════════════════════════════════════════════════════════════════════
+-- 5.5 游戏适配层：PlaceId / 名称自动检测 + 每个游戏的专属功能
+-- ══════════════════════════════════════════════════════════════════════
+
+-- 找地图最高的一块 Anchored 部件，用来躲灾害
+local function highestPoint()
+    local bestPos, bestY, n = nil, nil, 0
+    for _, d in ipairs(Workspace:GetDescendants()) do
+        n += 1
+        if n > 40000 then break end
+        if d:IsA("BasePart") and d.Anchored then
+            local y = d.Position.Y + d.Size.Y * 0.5
+            if not bestY or y > bestY then
+                bestY, bestPos = y, d.Position + Vector3.new(0, 4, 0)
+            end
+        end
+    end
+    return bestPos
+end
+
+local function nearestPlayerPoint()
+    local _, myRoot = parts()
+    if not myRoot then return nil end
+    local best, bestD
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= LP and pl.Character then
+            local root = pl.Character:FindFirstChild("HumanoidRootPart")
+            local hum = pl.Character:FindFirstChildOfClass("Humanoid")
+            if root and hum and hum.Health > 0 then
+                local d = (root.Position - myRoot.Position).Magnitude
+                if not bestD or d < bestD then bestD, best = d, root.Position end
+            end
+        end
+    end
+    return best and (best + Vector3.new(0, 4, 0)) or nil
+end
+
+local function jumpTo(pos, label)
+    if not pos then
+        notify("没找到可用落点")
+        return
+    end
+    F.TeleportSmooth(pos)
+    notify(string.format("%s → %d, %d, %d", label or "已传送",
+        math.floor(pos.X), math.floor(pos.Y), math.floor(pos.Z)))
+end
+
+-- 每个游戏一套「专属功能」，全部由现有能力组合而成，不依赖 remote 名
+local GAMES = {
+    {
+        id = 189707,
+        name = "自然灾害生存",
+        en = "Natural Disaster Survival",
+        keyword = "natural disaster",
+        tag = "生存",
+        note = "躲灾为主：传送制高点、保命、快速跑图",
+        build = function(sec, liveRef)
+            sec:Button({
+                Text = "传送到地图最高点（避灾）",
+                Callback = function() jumpTo(highestPoint(), "制高点") end,
+            })
+            sec:Button({
+                Text = "传送到最近玩家",
+                Callback = function() jumpTo(nearestPlayerPoint(), "最近玩家") end,
+            })
+            sec:Toggle({
+                Text = "无敌（灾害免疫）",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.god = F.GodMode()
+                    elseif liveRef.god then
+                        liveRef.god.Stop()
+                        liveRef.god = nil
+                    end
+                end,
+            })
+            sec:Slider({
+                Text = "跑图速度", Min = 16, Max = 200, Default = 60,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+        end,
+    },
+    {
+        id = 3623096087,
+        name = "力量传奇",
+        en = "Legend of Power",
+        keyword = "legend of power",
+        tag = "刷力",
+        note = "刷力量/刷钱场景：加速、飞行、自动跳",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "无限跳（爬塔）",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.infJump = F.InfiniteJump()
+                    elseif liveRef.infJump then
+                        liveRef.infJump.Stop()
+                        liveRef.infJump = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "飞行（BodyVelocity）",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.fly = F.Fly(RT.flySpeed)
+                    elseif liveRef.fly then
+                        liveRef.fly.Stop()
+                        liveRef.fly = nil
+                    end
+                end,
+            })
+            sec:Button({
+                Text = "传送到最近玩家",
+                Callback = function() jumpTo(nearestPlayerPoint(), "最近玩家") end,
+            })
+            sec:Slider({
+                Text = "速度", Min = 16, Max = 300, Default = 80,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+        end,
+    },
+    {
+        id = 3956818381,
+        name = "忍者传奇",
+        en = "Ninja Legend",
+        keyword = "ninja legend",
+        tag = "刷级",
+        note = "跑图刷级：加速、飞行、无敌",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "飞行（BodyVelocity）",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.fly = F.Fly(RT.flySpeed)
+                    elseif liveRef.fly then
+                        liveRef.fly.Stop()
+                        liveRef.fly = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "无敌",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.god = F.GodMode()
+                    elseif liveRef.god then
+                        liveRef.god.Stop()
+                        liveRef.god = nil
+                    end
+                end,
+            })
+            sec:Slider({
+                Text = "速度", Min = 16, Max = 300, Default = 80,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+        end,
+    },
+    {
+        id = nil,
+        name = "Doors / 恐怖类",
+        en = "Doors & horror maps",
+        keyword = "doors",
+        tag = "恐怖",
+        note = "关键词匹配：加速、ESP、门洞导航",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "玩家轮廓 ESP",
+                Default = false,
+                Callback = function(on) ESP.outline = on end,
+            })
+            sec:Slider({
+                Text = "速度", Min = 16, Max = 200, Default = 40,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+            sec:Label("门洞导航在「穿透」页；这页只做通用组合。")
+        end,
+    },
+    {
+        id = nil,
+        name = "MM2 / 亡命速递 等 PvP",
+        en = "MM2 & action maps",
+        keyword = "mm2",
+        tag = "对抗",
+        note = "关键词匹配：ESP、瞄准、加速",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "玩家轮廓 ESP",
+                Default = false,
+                Callback = function(on) ESP.outline = on end,
+            })
+            sec:Toggle({
+                Text = "自动瞄准（silent）",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        Aim.Start({ mode = RT.aimMode, part = RT.aimPart, fov = RT.aimFov })
+                    else
+                        Aim.Stop()
+                    end
+                end,
+            })
+            sec:Slider({
+                Text = "速度", Min = 16, Max = 200, Default = 40,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+        end,
+    },
 }
 
-local function frontWall(maxDist)
-    local _, hrp = parts()
-    if not hrp then return end
-    local c = cam()
-    if not c then return end
-    local look = c.CFrame.LookVector
-    local flat = Vector3.new(look.X, 0, look.Z)
-    if flat.Magnitude < 0.1 then return end
-    flat = flat.Unit
-    local hit = Workspace:Raycast(hrp.Position, flat * (maxDist or 12), rayParams())
-    return hit, flat
-end
-
-local function tunnelTryOnce(angleDeg)
-    local char, hrp, hum = parts()
-    if not (char and hrp and hum) then return false end
-
-    local hit, flat = frontWall(12)
-    if not hit then
-        Tunnel.lastState = "前方没墙"
-        return false
-    end
-
-    local rad = math.rad(angleDeg)
-    local dir = (CFrame.new(Vector3.zero, flat) * CFrame.Angles(0, rad, 0)).LookVector
-    dir = Vector3.new(dir.X, 0, dir.Z)
-    if dir.Magnitude < 0.1 then return false end
-    dir = dir.Unit
-
-    local before = hrp.Position
-    local goal = before + dir * (hit.Distance + Tunnel.depth)
-
-    local deadline = os.clock() + 1.5
-    while os.clock() < deadline and not Tunnel.stopped and Tunnel.on do
-        if (hrp.Position - goal).Magnitude > 0.4 then
-            pcall(function() hum:MoveTo(goal) end)
-        end
-        task.wait(0.08)
-    end
-
-    local moved = (hrp.Position - before).Magnitude
-    return moved > (hit.Distance + 2)
-end
-
-task.spawn(function()
-    while not Tunnel.stopped do
-        if Tunnel.on then
-            Tunnel.attempts = Tunnel.attempts + 1
-            local ang
-            if Tunnel.attempts % 4 == 0 then
-                ang = 0
-            else
-                ang = (math.random() * 2 - 1) * Tunnel.spread
-            end
-            Tunnel.lastAngle = math.floor(ang)
-
-            -- 注意：pcall 第一返回值只是"没报错"，第二返回值才是是否穿过去
-            local ok, passed = pcall(tunnelTryOnce, ang)
-            if ok and passed then
-                Tunnel.successes = Tunnel.successes + 1
-                Tunnel.lastState = "穿过去了"
-                Tunnel.on = false
-                task.wait(0.3)
-            elseif not ok then
-                Tunnel.lastState = "出错：" .. tostring(passed)
-            else
-                Tunnel.lastState = string.format("被挡（%d°）", math.floor(ang))
-            end
-            task.wait(0.15)
-        else
-            task.wait(0.25)
+local function detectGame()
+    local placeId = game.PlaceId
+    for _, g in ipairs(GAMES) do
+        if g.id and g.id == placeId then
+            return g, "PlaceId " .. tostring(placeId)
         end
     end
-end)
-
-local DoorNav = { running = false, status = "待机", lastDoor = nil }
+    local placeName = tostring(game.Name):lower()
+    for _, g in ipairs(GAMES) do
+        if g.keyword and placeName:find(g.keyword, 1, true) then
+            return g, "名称匹配"
+        end
+    end
+    return nil, "未适配"
+end
 
 local function allDoorways()
     local list = {}
@@ -2808,6 +2955,185 @@ secEnv:Toggle({
     end,
 })
 
+-- ── 游戏（自动检测）──────────────────────────────────────────────────
+local gameListGui = mk("ScreenGui", {
+    Name = "HubAllGames",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    DisplayOrder = 102,
+    IgnoreGuiInset = true,
+    Enabled = false,
+}, PG)
+
+local function buildGameList()
+    local vp = (cam() and cam().ViewportSize) or Vector2.new(1920, 1080)
+    local w, h = 520, math.min(560, vp.Y - 120)
+
+    local panel = mk("Frame", {
+        Name = "GamePanel",
+        Size = UDim2.fromOffset(w, h),
+        Position = UDim2.fromOffset(math.floor((vp.X - w) / 2), math.floor((vp.Y - h) / 2)),
+        BackgroundColor3 = T.Panel,
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
+        ClipsDescendants = true,
+    }, gameListGui)
+    round(panel, 16)
+    stroke(panel, T.Accent, 1, 0.35)
+    mk("UIGradient", {
+        Color = ColorSequence.new(Color3.fromRGB(20, 36, 48), T.Panel),
+        Rotation = 90,
+    }, panel)
+
+    mk("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(18, 14),
+        Size = UDim2.new(1, -80, 0, 22),
+        Font = Enum.Font.GothamBold,
+        TextSize = 15,
+        TextColor3 = T.Text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "支持的游戏",
+        ZIndex = 3,
+    }, panel)
+    mk("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(19, 38),
+        Size = UDim2.new(1, -90, 0, 16),
+        Font = Enum.Font.Gotham,
+        TextSize = 9,
+        TextColor3 = T.Dim,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = string.format("当前 PlaceId %d · %s", game.PlaceId, tostring(game.Name)),
+        ZIndex = 3,
+    }, panel)
+
+    local closeBtn = mk("TextButton", {
+        Size = UDim2.fromOffset(28, 28),
+        Position = UDim2.new(1, -40, 0, 14),
+        BackgroundColor3 = Color3.fromRGB(44, 31, 44),
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamBold,
+        Text = "×",
+        TextSize = 16,
+        TextColor3 = Color3.fromRGB(255, 157, 173),
+        ZIndex = 4,
+    }, panel)
+    round(closeBtn, 9)
+    closeBtn.MouseButton1Click:Connect(function() gameListGui.Enabled = false end)
+
+    local list = mk("ScrollingFrame", {
+        Position = UDim2.fromOffset(14, 66),
+        Size = UDim2.new(1, -28, 1, -80),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 3,
+        ScrollBarImageColor3 = T.Accent,
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ZIndex = 3,
+    }, panel)
+    mk("UIListLayout", {
+        Padding = UDim.new(0, 7),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, list)
+
+    for i, g in ipairs(GAMES) do
+        local isCurrent = g.id and g.id == game.PlaceId
+        local byName = false
+        if not isCurrent and g.keyword then
+            byName = tostring(game.Name):lower():find(g.keyword, 1, true) ~= nil
+        end
+
+        local card = mk("Frame", {
+            Size = UDim2.new(1, -6, 0, 74),
+            BackgroundColor3 = (isCurrent or byName) and Color3.fromRGB(19, 42, 45) or T.Row,
+            BorderSizePixel = 0,
+            LayoutOrder = i,
+            ZIndex = 4,
+        }, list)
+        round(card, 11)
+        stroke(card, (isCurrent or byName) and T.Accent or T.Line, 1, (isCurrent or byName) and 0.35 or 0.7)
+
+        mk("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(12, 9),
+            Size = UDim2.new(1, -110, 0, 17),
+            Font = Enum.Font.GothamBold,
+            TextSize = 11,
+            TextColor3 = T.Text,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Text = g.name,
+            ZIndex = 5,
+        }, card)
+        mk("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(12, 28),
+            Size = UDim2.new(1, -110, 0, 14),
+            Font = Enum.Font.Gotham,
+            TextSize = 8,
+            TextColor3 = T.Dim,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Text = (g.id and ("PlaceId " .. g.id) or "按名称匹配") .. " · " .. g.en,
+            ZIndex = 5,
+        }, card)
+        mk("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(12, 46),
+            Size = UDim2.new(1, -110, 0, 20),
+            Font = Enum.Font.Gotham,
+            TextSize = 8,
+            TextColor3 = T.Dim,
+            TextWrapped = true,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            Text = g.note,
+            ZIndex = 5,
+        }, card)
+
+        local badgeText = isCurrent and "当前游戏" or (byName and "名称命中" or g.tag)
+        local badgeColor = (isCurrent or byName) and T.Accent or T.Dim
+        local badge = mk("TextLabel", {
+            AnchorPoint = Vector2.new(1, 0),
+            Position = UDim2.new(1, -10, 0, 10),
+            Size = UDim2.fromOffset(80, 20),
+            BackgroundColor3 = (isCurrent or byName) and Color3.fromRGB(23, 52, 53) or T.Card,
+            BorderSizePixel = 0,
+            Font = Enum.Font.GothamBold,
+            TextSize = 8,
+            TextColor3 = badgeColor,
+            Text = badgeText,
+            ZIndex = 5,
+        }, card)
+        round(badge, 7)
+    end
+end
+
+buildGameList()
+
+local detectedGame, detectReason = detectGame()
+
+local tabGame = hub:Tab("游戏", "🎮")
+local secGame = tabGame:Section(detectedGame and (detectedGame.name .. " · 已适配") or "未检测到已适配游戏")
+
+if detectedGame then
+    secGame:Label(string.format("检测依据：%s　｜　%s", detectReason, detectedGame.note))
+    local gameLive = {}
+    detectedGame.build(tabGame:Section("专属功能"), gameLive)
+else
+    secGame:Label(string.format("当前 PlaceId %d（%s）不在适配表里，通用功能照常可用。",
+        game.PlaceId, tostring(game.Name)))
+    secGame:Label("想找别的游戏？点下面的按钮看支持列表，或在列表里核对 PlaceId。")
+end
+
+secGame:Button({
+    Text = "查看支持的游戏列表",
+    Callback = function()
+        gameListGui.Enabled = true
+        hub:Notify("已打开游戏列表", 2, true)
+    end,
+})
+
 -- ── 移动 ────────────────────────────────────────────────────────────
 local tabMove = hub:Tab("移动", "✈")
 local secFly = tabMove:Section("飞行")
@@ -3048,28 +3374,6 @@ secAim:Label("getgenv().__HubAim.InstallRemoteHook(路径.到.Remote)")
 
 -- ── 穿透 ────────────────────────────────────────────────────────────
 local tabBreach = hub:Tab("穿透", "▣")
-local secTunnel = tabBreach:Section("自动撞墙")
-
-secTunnel:Toggle({
-    Text = "开始自动撞墙（成功后自动停）", Default = false,
-    Callback = function(on) Tunnel.on = on end,
-})
-
-secTunnel:Slider({
-    Text = "推入深度（studs）", Min = 3, Max = 20, Default = RT.tunDepth,
-    Callback = function(v) RT.tunDepth = v; Tunnel.depth = v end,
-})
-
-secTunnel:Slider({
-    Text = "尝试角度范围（±度）", Min = 0, Max = 45, Default = RT.tunSpread,
-    Callback = function(v) RT.tunSpread = v; Tunnel.spread = v end,
-})
-
-local tunnelStat = secTunnel:Label("尝试 0 / 成功 0   待机")
-
-secTunnel:Label("原理：服务端只接受落在合法位置的位移，回弹点偶尔落在墙后。")
-secTunnel:Label("所以是概率事件，脚本负责自动重试换角度。")
-
 local secDoor = tabBreach:Section("门洞导航")
 secDoor:Button({
     Text = "走到最近门洞并穿过",
@@ -3088,10 +3392,6 @@ task.spawn(function()
     while true do
         task.wait(0.3)
         pcall(function()
-            if tunnelStat and tunnelStat.Parent then
-                tunnelStat.Text = string.format("尝试 %d / 成功 %d   最近：%s",
-                    Tunnel.attempts, Tunnel.successes, Tunnel.lastState)
-            end
             if doorStat and doorStat.Parent then
                 doorStat.Text = DoorNav.status
             end
@@ -3102,8 +3402,14 @@ end)
 -- ── 信息 ────────────────────────────────────────────────────────────
 local tabInfo = hub:Tab("信息", "ℹ")
 local secAbout = tabInfo:Section("关于")
-secAbout:Label("版本 v" .. VERSION .. "  —  六个模板合并、零远程依赖")
-secAbout:Label("F4 面板开关   F2 一键关闭全部功能   F3 保存配置   每个开关可单独绑键")
+secAbout:Label("版本 v" .. VERSION .. " beta  —  零远程依赖")
+secAbout:Label("F 面板开关   F2 一键关闭全部功能   F3 保存配置   每个开关可单独绑键")
+secAbout:Label(string.format("当前游戏：%s（PlaceId %d）", tostring(game.Name), game.PlaceId))
+secAbout:Label("检测结果：" .. (detectedGame and (detectedGame.name .. " · " .. detectReason) or "未适配，通用功能可用"))
+secAbout:Button({
+    Text = "打开支持的游戏列表",
+    Callback = function() gameListGui.Enabled = true end,
+})
 secAbout:Label("卸载：getgenv().__Hub:Destroy()（会还原 hook 与约束）")
 
 local secCfg = tabInfo:Section("配置")
@@ -3115,8 +3421,6 @@ local function saveCfg()
         aimMode = RT.aimMode,
         aimPart = RT.aimPart,
         aimFov = RT.aimFov,
-        tunDepth = RT.tunDepth,
-        tunSpread = RT.tunSpread,
     }
     local ok = pcall(function()
         if typeof(writefile) ~= "function" then error("no writefile") end
@@ -3145,7 +3449,7 @@ addConn(UIS.InputBegan:Connect(function(input, gp)
         hub:BindKey(input.KeyCode)
         return
     end
-    if input.KeyCode == Enum.KeyCode.F4 then
+    if input.KeyCode == Enum.KeyCode.F then
         hub:SetOpen()
         return
     elseif input.KeyCode == Enum.KeyCode.F2 then
@@ -3202,15 +3506,12 @@ function Hub:Destroy()
     -- 4. ESP 清理
     espClear()
 
-    -- 5. 撞墙 / 门洞停
-    Tunnel.stopped = true
-    Tunnel.on = false
-
-    -- 6. 销毁窗口
+    -- 5. 销毁窗口
     if self.shineTween then pcall(function() self.shineTween:Cancel() end) end
     if self.blur then self.blur:Destroy() end
     if self.gui then self.gui:Destroy() end
     if self.overlayGui then self.overlayGui:Destroy() end
+    if gameListGui then gameListGui:Destroy() end
     if self.shadow then self.shadow:Destroy() end
     if getgenv().__Hub == self then getgenv().__Hub = nil end
     if getgenv().__HubAim == Aim then getgenv().__HubAim = nil end
@@ -3221,5 +3522,5 @@ end
 
 hub:UpdateActive()
 hub:SetOpen(true)
-hub:Notify("Liquid Glass · v" .. VERSION .. " 已就绪 · F4 显隐", 3.4, true)
+hub:Notify("Liquid Glass · v" .. VERSION .. " 已就绪 · F 显隐", 3.4, true)
 print("[Hub-All] loaded v" .. VERSION .. "  zero-dependency, 6 modules merged")
