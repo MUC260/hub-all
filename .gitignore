@@ -8,3 +8,6 @@ __pycache__/
 .vscode/
 .idea/
 Thumbs.db
+
+# 网上抓的参考源码（只用于分析，不入库）
+ref/
