@@ -1,5 +1,5 @@
 --[[
-    Hub-All.luau  —  零依赖一体化脚本中心  v0.2 (beta) Liquid Glass UI
+    Hub-All.luau  —  零依赖一体化脚本中心  v0.3 (beta) Liquid Glass UI
     ══════════════════════════════════════════════════════════════════════
     由 D:\ds4.1\gh\template\ 下六个模板合并而成（不是简单拼接，是重构）：
 
@@ -57,7 +57,7 @@ local Workspace    = workspace
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
-local VERSION  = "0.2"
+local VERSION  = "0.3"
 local SAVE_FILE = "HubAll.json"
 
 local function cam()
@@ -90,10 +90,13 @@ local T = CFG.Theme
 -- 运行期配置（会被 F3 存档）
 local RT = {
     walkspeed = 16,
+    jumpPower = 50,
     flySpeed  = 60,
     aimMode   = "silent",
     aimPart   = "Head",
     aimFov    = 220,
+    gravity   = 196.2,
+    clockTime = 14,
 }
 
 -- 统一清理登记
@@ -1887,8 +1890,21 @@ function F.FlyAlign(speed)
     return handle
 end
 
--- ESP：Highlight 轮廓 + BillboardGui 名字/距离/血量
-local ESP = { hl = {}, bb = {}, outline = false, nameTag = false, _at = 0 }
+-- ESP：Highlight 轮廓 + BillboardGui 名字 + 屏幕方框 + 追踪线
+local ESP = {
+    hl = {}, bb = {}, box = {}, tracer = {},
+    outline = false, nameTag = false, boxOn = false, tracerOn = false,
+    _at = 0,
+}
+
+local espOverlay = mk("ScreenGui", {
+    Name = "HubAllESP",
+    ResetOnSpawn = false,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    DisplayOrder = 90,
+    IgnoreGuiInset = true,
+    Enabled = true,
+}, PG)
 
 local function espClear()
     for c, inst in pairs(ESP.hl) do
@@ -1898,6 +1914,100 @@ local function espClear()
     for c, inst in pairs(ESP.bb) do
         if inst then pcall(function() inst:Destroy() end) end
         ESP.bb[c] = nil
+    end
+    for c, inst in pairs(ESP.box) do
+        if inst then pcall(function() inst:Destroy() end) end
+        ESP.box[c] = nil
+    end
+    for c, inst in pairs(ESP.tracer) do
+        if inst then pcall(function() inst:Destroy() end) end
+        ESP.tracer[c] = nil
+    end
+end
+
+-- 屏幕方框 + 追踪线：每帧按 WorldToViewportPoint 重算
+local function espScreenTick()
+    if not (ESP.boxOn or ESP.tracerOn) then
+        for c, inst in pairs(ESP.box) do
+            if inst then inst.Visible = false end
+        end
+        for c, inst in pairs(ESP.tracer) do
+            if inst then inst.Visible = false end
+        end
+        return
+    end
+    local c = cam()
+    if not c then return end
+    local vp = c.ViewportSize
+    local bottom = Vector2.new(vp.X / 2, vp.Y)
+
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= LP and pl.Character then
+            local char = pl.Character
+            local hum = char:FindFirstChildOfClass("Humanoid")
+            local head = char:FindFirstChild("Head")
+            local root = char:FindFirstChild("HumanoidRootPart")
+            if hum and hum.Health > 0 and head and root then
+                local topPos = head.Position + Vector3.new(0, 0.7, 0)
+                local botPos = root.Position - Vector3.new(0, 2.8, 0)
+                local spTop, onTop = c:WorldToViewportPoint(topPos)
+                local spBot, onBot = c:WorldToViewportPoint(botPos)
+
+                if onTop and onBot and spBot.Y > spTop.Y then
+                    local h = spBot.Y - spTop.Y
+                    local w = h * 0.55
+
+                    if ESP.boxOn then
+                        local box = ESP.box[char]
+                        if not box then
+                            box = mk("Frame", {
+                                Name = "ESBox",
+                                BackgroundTransparency = 1,
+                                BorderSizePixel = 0,
+                                ZIndex = 2,
+                            }, espOverlay)
+                            mk("UIStroke", {
+                                Color = Color3.fromRGB(255, 90, 90),
+                                Thickness = 1.5,
+                                Transparency = 0.1,
+                            }, box)
+                            ESP.box[char] = box
+                        end
+                        box.Visible = true
+                        box.Position = UDim2.fromOffset(spTop.X - w / 2, spTop.Y)
+                        box.Size = UDim2.fromOffset(w, h)
+                    elseif ESP.box[char] then
+                        ESP.box[char].Visible = false
+                    end
+
+                    if ESP.tracerOn then
+                        local tr = ESP.tracer[char]
+                        if not tr then
+                            tr = mk("Frame", {
+                                Name = "ESTracer",
+                                BackgroundColor3 = Color3.fromRGB(255, 90, 90),
+                                BackgroundTransparency = 0.25,
+                                BorderSizePixel = 0,
+                                AnchorPoint = Vector2.new(0, 0.5),
+                                ZIndex = 1,
+                            }, espOverlay)
+                            ESP.tracer[char] = tr
+                        end
+                        local target = Vector2.new(spTop.X, spTop.Y + h / 2)
+                        local delta = target - bottom
+                        tr.Visible = true
+                        tr.Position = UDim2.fromOffset(bottom.X, bottom.Y)
+                        tr.Size = UDim2.fromOffset(delta.Magnitude, 1.5)
+                        tr.Rotation = math.deg(math.atan2(delta.Y, delta.X))
+                    elseif ESP.tracer[char] then
+                        ESP.tracer[char].Visible = false
+                    end
+                else
+                    if ESP.box[char] then ESP.box[char].Visible = false end
+                    if ESP.tracer[char] then ESP.tracer[char].Visible = false end
+                end
+            end
+        end
     end
 end
 
@@ -1996,6 +2106,11 @@ addConn(RunService.Heartbeat:Connect(function()
     if not ok then warn("[Hub] esp: " .. tostring(err)) end
 end))
 
+addConn(RunService.RenderStepped:Connect(function()
+    local ok, err = pcall(espScreenTick)
+    if not ok then warn("[Hub] esp screen: " .. tostring(err)) end
+end))
+
 -- 传送：直接写 CFrame
 function F.Teleport(pos)
     local _, hrp = parts()
@@ -2090,6 +2205,365 @@ function F.AntiAfk()
     end }
     addStop(handle.Stop)
     return handle
+end
+
+-- ───────────────────────── 角色 ─────────────────────────
+function F.SetJumpPower(v)
+    RT.jumpPower = v
+    local _, _, hum = parts()
+    if hum then
+        pcall(function() hum.JumpPower = v end)
+        pcall(function() hum.UseJumpPower = true end)
+    end
+end
+
+function F.Freeze()
+    local _, hrp = parts()
+    if not hrp then return nil end
+    local wasAnchored = hrp.Anchored
+    hrp.Anchored = true
+    local handle = { Stop = function()
+        local _, r = parts()
+        if r then r.Anchored = wasAnchored end
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+-- 落地缓冲：检测到即将落地时把下坠速度压掉
+function F.AntiFall()
+    local on = true
+    local conn = addConn(RunService.Heartbeat:Connect(function()
+        if not on then return end
+        local _, hrp, hum = parts()
+        if not (hrp and hum) then return end
+        local v = hrp.AssemblyLinearVelocity
+        if v.Y < -55 then
+            hrp.AssemblyLinearVelocity = Vector3.new(v.X, -55, v.Z)
+        end
+    end))
+    local handle = { Stop = function()
+        on = false
+        if conn then conn:Disconnect() end
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+function F.ScaleBody(scale)
+    local char = LP.Character
+    if not char then return nil end
+    local hum = char:FindFirstChildOfClass("Humanoid")
+    if not hum then return nil end
+    local old = {
+        BodyDepthScale = hum.BodyDepthScale,
+        BodyWidthScale = hum.BodyWidthScale,
+        BodyHeightScale = hum.BodyHeightScale,
+        HeadScale = hum.HeadScale,
+    }
+    pcall(function()
+        hum.BodyDepthScale = old.BodyDepthScale * scale
+        hum.BodyWidthScale = old.BodyWidthScale * scale
+        hum.BodyHeightScale = old.BodyHeightScale * scale
+        hum.HeadScale = old.HeadScale * scale
+    end)
+    local handle = { Stop = function()
+        local c = LP.Character
+        local h = c and c:FindFirstChildOfClass("Humanoid")
+        if h then
+            pcall(function()
+                h.BodyDepthScale = old.BodyDepthScale
+                h.BodyWidthScale = old.BodyWidthScale
+                h.BodyHeightScale = old.BodyHeightScale
+                h.HeadScale = old.HeadScale
+            end)
+        end
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+function F.Respawn()
+    local _, _, hum = parts()
+    if hum then pcall(function() hum.Health = 0 end) end
+end
+
+-- ───────────────────────── 移动 ─────────────────────────
+function F.TeleportSpawn()
+    local c = Workspace:FindFirstChildOfClass("SpawnLocation")
+    if c then
+        F.TeleportSmooth(c.Position + Vector3.new(0, 4, 0))
+        return true
+    end
+    return false
+end
+
+function F.TeleportRandomPlayer()
+    local list = {}
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl ~= LP and pl.Character then
+            local root = pl.Character:FindFirstChild("HumanoidRootPart")
+            local hum = pl.Character:FindFirstChildOfClass("Humanoid")
+            if root and hum and hum.Health > 0 then table.insert(list, root.Position) end
+        end
+    end
+    if #list == 0 then return nil end
+    local pos = list[math.random(1, #list)] + Vector3.new(0, 4, 0)
+    F.TeleportSmooth(pos)
+    return pos
+end
+
+function F.Vertical(dy)
+    local _, hrp = parts()
+    if hrp then
+        F.TeleportSmooth(hrp.Position + Vector3.new(0, dy, 0))
+    end
+end
+
+-- ───────────────────────── 视觉 ─────────────────────────
+function F.Fullbright()
+    local old = {
+        Brightness = Lighting.Brightness,
+        Ambient = Lighting.Ambient,
+        OutdoorAmbient = Lighting.OutdoorAmbient,
+        GlobalShadows = Lighting.GlobalShadows,
+    }
+    Lighting.Brightness = 3
+    Lighting.Ambient = Color3.fromRGB(178, 178, 178)
+    Lighting.OutdoorAmbient = Color3.fromRGB(178, 178, 178)
+    Lighting.GlobalShadows = false
+    local handle = { Stop = function()
+        Lighting.Brightness = old.Brightness
+        Lighting.Ambient = old.Ambient
+        Lighting.OutdoorAmbient = old.OutdoorAmbient
+        Lighting.GlobalShadows = old.GlobalShadows
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+function F.NoShadow()
+    local old = Lighting.GlobalShadows
+    Lighting.GlobalShadows = false
+    local handle = { Stop = function() Lighting.GlobalShadows = old end }
+    addStop(handle.Stop)
+    return handle
+end
+
+function F.ClearSky()
+    local old = Lighting:FindFirstChildOfClass("Sky")
+    if old then old.Parent = nil end
+    local handle = { Stop = function()
+        if old and old.Parent == nil then old.Parent = Lighting end
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+function F.ClearParticles()
+    local removed = {}
+    for _, d in ipairs(Workspace:GetDescendants()) do
+        if d:IsA("ParticleEmitter") or d:IsA("Smoke") or d:IsA("Fire") or d:IsA("Sparkles") then
+            removed[d] = d.Enabled
+            d.Enabled = false
+        end
+    end
+    local handle = { Stop = function()
+        for inst, was in pairs(removed) do
+            if inst and inst.Parent then pcall(function() inst.Enabled = was end) end
+        end
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+function F.FirstPerson()
+    local c = cam()
+    if not c then return nil end
+    local oldMax = LP.CameraMaxZoomDistance
+    local oldMin = LP.CameraMinZoomDistance
+    pcall(function()
+        LP.CameraMode = Enum.CameraMode.LockFirstPerson
+        LP.CameraMaxZoomDistance = 0.5
+        LP.CameraMinZoomDistance = 0.5
+    end)
+    local handle = { Stop = function()
+        pcall(function()
+            LP.CameraMode = Enum.CameraMode.Classic
+            LP.CameraMaxZoomDistance = oldMax
+            LP.CameraMinZoomDistance = oldMin
+        end)
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+-- ───────────────────────── 战斗 ─────────────────────────
+-- 命中盒：把目标角色的碰撞体放大，子弹更容易打中
+function F.Hitbox(scale)
+    local changed = {}
+    local function apply()
+        for _, pl in ipairs(Players:GetPlayers()) do
+            if pl ~= LP and pl.Character then
+                local hum = pl.Character:FindFirstChildOfClass("Humanoid")
+                if hum and hum.Health > 0 then
+                    for _, part in ipairs(pl.Character:GetDescendants()) do
+                        if part:IsA("BasePart") and not changed[part] then
+                            changed[part] = part.Size
+                            part.Size = part.Size * scale
+                        end
+                    end
+                end
+            end
+        end
+    end
+    apply()
+    local conn = addConn(Players.PlayerAdded:Connect(function()
+        task.wait(1)
+        apply()
+    end))
+    local handle = { Stop = function()
+        if conn then conn:Disconnect() end
+        for part, size in pairs(changed) do
+            if part and part.Parent then pcall(function() part.Size = size end) end
+        end
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+-- 视角锁定：把相机朝向钉死（配合 silent 瞄准时，开火不会甩视角）
+function F.LockView()
+    local c = cam()
+    if not c then return nil end
+    local on = true
+    local locked = c.CFrame
+    local conn = addConn(RunService.RenderStepped:Connect(function()
+        if not on then return end
+        local now = cam()
+        if not now then return end
+        now.CFrame = CFrame.new(now.CFrame.Position) * (locked - locked.Position)
+    end))
+    local handle = { Stop = function()
+        on = false
+        if conn then conn:Disconnect() end
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+-- 无扩散：把手上工具的 Spread/Recoil 类属性压成 0
+function F.NoSpread()
+    local char = LP.Character
+    if not char then return nil end
+    local tool = char:FindFirstChildOfClass("Tool")
+    if not tool then return nil end
+    local changed = {}
+    for _, d in ipairs(tool:GetDescendants()) do
+        for _, prop in ipairs({ "Spread", "Recoil", "BulletSpread", "Accuracy" }) do
+            local ok, val = pcall(function() return d[prop] end)
+            if ok and type(val) == "number" then
+                changed[d] = changed[d] or {}
+                changed[d][prop] = val
+                pcall(function() d[prop] = 0 end)
+            end
+        end
+    end
+    local handle = { Stop = function()
+        for inst, props in pairs(changed) do
+            if inst and inst.Parent then
+                for prop, v in pairs(props) do pcall(function() inst[prop] = v end) end
+            end
+        end
+    end }
+    addStop(handle.Stop)
+    return handle
+end
+
+-- 自动点击：固定间隔左键
+function F.AutoClick(interval)
+    interval = interval or 0.05
+    local on = true
+    local VIM = game:GetService("VirtualInputManager")
+    task.spawn(function()
+        while on do
+            pcall(function()
+                local c = cam()
+                local vp = c and c.ViewportSize or Vector2.new(960, 540)
+                local x, y = math.floor(vp.X / 2), math.floor(vp.Y / 2)
+                VIM:SendMouseButtonEvent(x, y, 0, true, game, 0)
+                task.wait(0.01)
+                VIM:SendMouseButtonEvent(x, y, 0, false, game, 0)
+            end)
+            task.wait(interval)
+        end
+    end)
+    local handle = { Stop = function() on = false end }
+    addStop(handle.Stop)
+    return handle
+end
+
+-- ───────────────────────── 世界 ─────────────────────────
+function F.SetTime(h)
+    Lighting.ClockTime = h
+end
+
+function F.SetGravity(g)
+    Workspace.Gravity = g
+end
+
+function F.SetBrightness(b)
+    Lighting.Brightness = b
+end
+
+-- ───────────────────────── 工具 ─────────────────────────
+function F.Chat(msg)
+    pcall(function()
+        local ts = game:GetService("TextChatService")
+        if ts.ChatVersion == Enum.ChatVersion.TextChatService then
+            local ch = ts:FindFirstChild("TextChannels")
+            local general = ch and ch:FindFirstChild("RBXGeneral")
+            if general then
+                general:SendAsync(msg)
+                return
+            end
+        end
+        local ev = game:GetService("ReplicatedStorage"):FindFirstChild("DefaultChatSystemChatEvents")
+        local say = ev and ev:FindFirstChild("SayMessageRequest")
+        if say then say:FireServer(msg, "All") end
+    end)
+end
+
+function F.Rejoin()
+    pcall(function()
+        game:GetService("TeleportService"):Teleport(game.PlaceId, LP)
+    end)
+end
+
+function F.ServerHop()
+    pcall(function()
+        local ts = game:GetService("TeleportService")
+        local ok, servers = pcall(function()
+            return ts:GetPublicServersAsync(game.PlaceId)
+        end)
+        if ok and servers and #servers > 0 then
+            local pick = servers[math.random(1, #servers)]
+            if pick and pick.id ~= game.JobId then
+                ts:TeleportToPlaceInstance(game.PlaceId, pick.id, LP)
+                return
+            end
+        end
+        ts:Teleport(game.PlaceId, LP)
+    end)
+end
+
+function F.ServerInfo()
+    local alive = 0
+    for _, pl in ipairs(Players:GetPlayers()) do
+        if pl.Character and pl.Character:FindFirstChildOfClass("Humanoid") then alive += 1 end
+    end
+    return string.format("%s | Place %d | %d 人在线 | Job %s",
+        tostring(game.Name), game.PlaceId, alive, tostring(game.JobId))
 end
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -2399,10 +2873,6 @@ function Aim.Stop()
     updateFovRing()
 end
 
--- ══════════════════════════════════════════════════════════════════════
--- 5. 穿透层：门洞导航（自动撞墙已移除，穿墙走 F.Noclip）
--- ══════════════════════════════════════════════════════════════════════
-local DoorNav = { running = false, status = "待机", lastDoor = nil }
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 5.5 游戏适配层：PlaceId / 名称自动检测 + 每个游戏的专属功能
@@ -2617,6 +3087,272 @@ local GAMES = {
             })
         end,
     },
+    {
+        id = nil,
+        name = "亡命速递 / Jailbreak",
+        en = "Jailbreak & crime maps",
+        keyword = "jailbreak",
+        tag = "对抗",
+        note = "跑图 + 传送 + ESP，适合抢点/逃脱",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "飞行（AlignPosition）",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.fly = F.FlyAlign(RT.flySpeed)
+                    elseif liveRef.fly then
+                        liveRef.fly.Stop()
+                        liveRef.fly = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "玩家方框 ESP",
+                Default = false,
+                Callback = function(on) ESP.boxOn = on end,
+            })
+            sec:Button({
+                Text = "传送到最近玩家",
+                Callback = function() jumpTo(nearestPlayerPoint(), "最近玩家") end,
+            })
+            sec:Slider({
+                Text = "速度", Min = 16, Max = 300, Default = 60,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+        end,
+    },
+    {
+        id = nil,
+        name = "超市生活一周",
+        en = "Supermarket survival",
+        keyword = "supermarket",
+        tag = "生存",
+        note = "生存类：无敌 + 加速 + 防摔",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "无敌",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.god = F.GodMode()
+                    elseif liveRef.god then
+                        liveRef.god.Stop()
+                        liveRef.god = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "防摔",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.antiFall = F.AntiFall()
+                    elseif liveRef.antiFall then
+                        liveRef.antiFall.Stop()
+                        liveRef.antiFall = nil
+                    end
+                end,
+            })
+            sec:Slider({
+                Text = "速度", Min = 16, Max = 200, Default = 40,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+        end,
+    },
+    {
+        id = nil,
+        name = "巨剑骑士 / 近战",
+        en = "Sword fighting maps",
+        keyword = "sword",
+        tag = "近战",
+        note = "近战对抗：命中盒 + 加速 + 无敌",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "命中盒放大 ×2",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.hitbox = F.Hitbox(2)
+                    elseif liveRef.hitbox then
+                        liveRef.hitbox.Stop()
+                        liveRef.hitbox = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "自动点击（挥砍）",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.autoClick = F.AutoClick(0.08)
+                    elseif liveRef.autoClick then
+                        liveRef.autoClick.Stop()
+                        liveRef.autoClick = nil
+                    end
+                end,
+            })
+            sec:Slider({
+                Text = "速度", Min = 16, Max = 250, Default = 50,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+        end,
+    },
+    {
+        id = nil,
+        name = "找到按钮 / 解谜类",
+        en = "Find the button & puzzle",
+        keyword = "find the button",
+        tag = "解谜",
+        note = "解谜类：全亮 + ESP + 穿墙",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "全亮 Fullbright",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.fullbright = F.Fullbright()
+                    elseif liveRef.fullbright then
+                        liveRef.fullbright.Stop()
+                        liveRef.fullbright = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "穿墙 Noclip",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.noclip = F.Noclip()
+                    elseif liveRef.noclip then
+                        liveRef.noclip.Stop()
+                        liveRef.noclip = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "玩家轮廓 ESP",
+                Default = false,
+                Callback = function(on) ESP.outline = on end,
+            })
+        end,
+    },
+    {
+        id = nil,
+        name = "速度传奇 / 跑酷",
+        en = "Speed run maps",
+        keyword = "speed",
+        tag = "跑酷",
+        note = "跑酷类：极速 + 无限跳 + 防摔",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "速度倍率 ×3",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.mult = F.SpeedMultiplier(3)
+                    elseif liveRef.mult then
+                        liveRef.mult.Stop()
+                        liveRef.mult = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "无限跳",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.infJump = F.InfiniteJump()
+                    elseif liveRef.infJump then
+                        liveRef.infJump.Stop()
+                        liveRef.infJump = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "防摔",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.antiFall = F.AntiFall()
+                    elseif liveRef.antiFall then
+                        liveRef.antiFall.Stop()
+                        liveRef.antiFall = nil
+                    end
+                end,
+            })
+        end,
+    },
+    {
+        id = nil,
+        name = "战争大亨 / Tycoon",
+        en = "War tycoon maps",
+        keyword = "tycoon",
+        tag = "经营",
+        note = "经营类：加速刷资源 + 飞行 + 无敌",
+        build = function(sec, liveRef)
+            sec:Toggle({
+                Text = "飞行（BodyVelocity）",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.fly = F.Fly(RT.flySpeed)
+                    elseif liveRef.fly then
+                        liveRef.fly.Stop()
+                        liveRef.fly = nil
+                    end
+                end,
+            })
+            sec:Toggle({
+                Text = "无敌",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.god = F.GodMode()
+                    elseif liveRef.god then
+                        liveRef.god.Stop()
+                        liveRef.god = nil
+                    end
+                end,
+            })
+            sec:Slider({
+                Text = "速度", Min = 16, Max = 300, Default = 80,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+        end,
+    },
+    {
+        id = nil,
+        name = "其他游戏（通用包）",
+        en = "Generic fallback",
+        keyword = nil,
+        tag = "通用",
+        note = "没命中任何档案时用这套：加速、ESP、飞行",
+        build = function(sec, liveRef)
+            sec:Label("当前游戏没有专属档案，这是通用组合。")
+            sec:Toggle({
+                Text = "玩家轮廓 ESP",
+                Default = false,
+                Callback = function(on) ESP.outline = on end,
+            })
+            sec:Toggle({
+                Text = "飞行（BodyVelocity）",
+                Default = false,
+                Callback = function(on)
+                    if on then
+                        liveRef.fly = F.Fly(RT.flySpeed)
+                    elseif liveRef.fly then
+                        liveRef.fly.Stop()
+                        liveRef.fly = nil
+                    end
+                end,
+            })
+            sec:Slider({
+                Text = "速度", Min = 16, Max = 300, Default = 60,
+                Callback = function(v) F.SetWalkSpeed(v) end,
+            })
+        end,
+    },
 }
 
 local function detectGame()
@@ -2632,155 +3368,15 @@ local function detectGame()
             return g, "名称匹配"
         end
     end
+    -- 兜底：最后一个既没有 PlaceId 也没有关键词的档案就是通用包
+    for _, g in ipairs(GAMES) do
+        if not g.id and not g.keyword then
+            return g, "通用包"
+        end
+    end
     return nil, "未适配"
 end
 
-local function allDoorways()
-    local list = {}
-    local roots = { Workspace:FindFirstChild("Structures"), Workspace:FindFirstChild("Walls") }
-    for _, root in ipairs(roots) do
-        if root then
-            for _, m in ipairs(root:GetDescendants()) do
-                if m:IsA("Model") and m.Name:lower():find("doorway", 1, true) then
-                    list[#list + 1] = m
-                end
-            end
-        end
-    end
-    if #list == 0 then
-        for _, m in ipairs(Workspace:GetDescendants()) do
-            if #list > 400 then break end
-            if m:IsA("Model") and m.Name:lower():find("doorway", 1, true) then
-                list[#list + 1] = m
-            end
-        end
-    end
-    return list
-end
-
-local function gateOf(dw)
-    for _, p in ipairs(dw:GetDescendants()) do
-        if p:IsA("BasePart") and not p.CanCollide then
-            return p
-        end
-    end
-    return nil
-end
-
-local function passDirection(dw, gate)
-    local bigs = {}
-    for _, p in ipairs(dw:GetDescendants()) do
-        if p:IsA("BasePart") and p.CanCollide and p.Size.Magnitude > 3 then
-            bigs[#bigs + 1] = p
-        end
-    end
-
-    local axis
-    if #bigs >= 2 then
-        local bestLen, ba, bb
-        for i = 1, #bigs do
-            for j = i + 1, #bigs do
-                local d = (bigs[i].Position - bigs[j].Position).Magnitude
-                if not bestLen or d > bestLen then
-                    bestLen, ba, bb = d, bigs[i], bigs[j]
-                end
-            end
-        end
-        if ba then
-            local v = bb.Position - ba.Position
-            v = Vector3.new(v.X, 0, v.Z)
-            if v.Magnitude > 0.3 then axis = v.Unit end
-        end
-    end
-
-    if not axis then
-        local r = gate.CFrame.RightVector
-        r = Vector3.new(r.X, 0, r.Z)
-        axis = r.Magnitude > 0.3 and r.Unit or Vector3.new(0, 0, 1)
-    end
-
-    local _, hrp = parts()
-    if not hrp then return axis end
-    local toMe = hrp.Position - gate.Position
-    toMe = Vector3.new(toMe.X, 0, toMe.Z)
-    if toMe.Magnitude < 0.3 then return axis end
-    return toMe.Unit:Dot(axis) > 0 and -axis or axis
-end
-
-local function nearestDoorway()
-    local _, hrp = parts()
-    if not hrp then return end
-    local best, bestD
-    for _, dw in ipairs(allDoorways()) do
-        local g = gateOf(dw)
-        if g then
-            local d = (g.Position - hrp.Position).Magnitude
-            if d < 150 and (not bestD or d < bestD) then
-                bestD, best = d, dw
-            end
-        end
-    end
-    return best, bestD
-end
-
-function DoorNav.Scan()
-    local dw, dist = nearestDoorway()
-    if not (dw and dist) then
-        DoorNav.status = "附近 150 studs 内没有门洞"
-        return
-    end
-    local gate = gateOf(dw)
-    local dir = passDirection(dw, gate)
-    DoorNav.status = string.format("%s  距离 %d  通道方向 %s",
-        dw.Name, math.floor(dist), tostring(dir))
-end
-
-function DoorNav.Go()
-    if DoorNav.running then return end
-    DoorNav.running = true
-    DoorNav.status = "执行中..."
-    task.spawn(function()
-        local ok, err = pcall(function()
-            local _, hrp, hum = parts()
-            if not (hrp and hum) then
-                DoorNav.status = "没有角色"
-                return
-            end
-
-            local dw, dist = nearestDoorway()
-            if not (dw and dist) then
-                DoorNav.status = "附近 150 studs 内没有门洞"
-                return
-            end
-
-            local gate = gateOf(dw)
-            local dir = passDirection(dw, gate)
-            if not dir then
-                DoorNav.status = "门洞四周都被堵住"
-                return
-            end
-
-            DoorNav.lastDoor = dw.Name
-            local target = gate.Position + dir * 8 + Vector3.new(0, 1, 0)
-            local before = hrp.Position
-
-            hum:MoveTo(gate.Position + Vector3.new(0, 1, 0))
-            task.wait(0.6)
-            hum:MoveTo(target)
-            for _ = 1, 14 do
-                task.wait(0.2)
-                if (hrp.Position - target).Magnitude < 2 then break end
-            end
-
-            local moved = (hrp.Position - before).Magnitude
-            local passed = (hrp.Position - gate.Position):Dot(dir) > 1.5
-            DoorNav.status = string.format("%s 位移 %d %s", dw.Name,
-                math.floor(moved), passed and "穿过去了" or "没过去")
-        end)
-        if not ok then DoorNav.status = "出错：" .. tostring(err) end
-        DoorNav.running = false
-    end)
-end
 
 -- ══════════════════════════════════════════════════════════════════════
 -- 6. 装配：窗口 + 六个页签
@@ -2821,6 +3417,8 @@ do
 end
 
 -- 运行中的功能句柄
+local saveCfgRef = nil
+
 local live = {
     sprint = nil,
     mult = nil,
@@ -2832,22 +3430,38 @@ local live = {
     night = nil,
     fog = nil,
     afk = nil,
+    antiFall = nil,
+    freeze = nil,
+    fullbright = nil,
+    noShadow = nil,
+    clearSky = nil,
+    clearParticles = nil,
+    firstPerson = nil,
+    hitbox = nil,
+    noRecoil = nil,
+    noSpread = nil,
+    autoClick = nil,
 }
 
--- ── 常用 ────────────────────────────────────────────────────────────
-local tabMain = hub:Tab("常用", "⚡")
-local secSpeed = tabMain:Section("移动速度")
+-- ── 角色 ────────────────────────────────────────────────────────────
+local tabChar = hub:Tab("角色", "🧍")
+local secSpeed = tabChar:Section("速度")
 
 secSpeed:Slider({
-    Text = "行走速度 WalkSpeed", Min = 16, Max = 400, Default = RT.walkspeed, NoInit = true,
+    Text = "行走速度 WalkSpeed", Min = 16, Max = 500, Default = RT.walkspeed, NoInit = true,
     Callback = function(v) F.SetWalkSpeed(v) end,
+})
+
+secSpeed:Slider({
+    Text = "跳跃力 JumpPower", Min = 50, Max = 600, Default = RT.jumpPower,
+    Callback = function(v) F.SetJumpPower(v) end,
 })
 
 secSpeed:Toggle({
     Text = "疾跑（TranslateBy，不进 WalkSpeed）", Default = false,
     Callback = function(on)
         if on then
-            live.sprint = F.Sprint(RT.walkspeed * 2)
+            live.sprint = F.Sprint(RT.walkspeed * 1.8)
         elseif live.sprint then
             live.sprint.Stop()
             live.sprint = nil
@@ -2881,7 +3495,8 @@ secSpeed:Slider({
     end,
 })
 
-local secBody = tabMain:Section("角色")
+local secBody = tabChar:Section("身体")
+
 secBody:Toggle({
     Text = "穿墙 Noclip", Default = false,
     Callback = function(on)
@@ -2919,6 +3534,30 @@ secBody:Toggle({
 })
 
 secBody:Toggle({
+    Text = "防摔（下坠速度限制）", Default = false,
+    Callback = function(on)
+        if on then
+            live.antiFall = F.AntiFall()
+        elseif live.antiFall then
+            live.antiFall.Stop()
+            live.antiFall = nil
+        end
+    end,
+})
+
+secBody:Toggle({
+    Text = "冻结（锚定位置）", Default = false,
+    Callback = function(on)
+        if on then
+            live.freeze = F.Freeze()
+        elseif live.freeze then
+            live.freeze.Stop()
+            live.freeze = nil
+        end
+    end,
+})
+
+secBody:Toggle({
     Text = "防 AFK 掉线", Default = false,
     Callback = function(on)
         if on then
@@ -2930,7 +3569,43 @@ secBody:Toggle({
     end,
 })
 
-local secEnv = tabMain:Section("环境")
+local bodyOn = false
+local bodyScale = 1
+local bodyHandle = nil
+
+secBody:Toggle({
+    Text = "应用体型缩放", Default = false,
+    Callback = function(on)
+        bodyOn = on
+        if bodyHandle then
+            bodyHandle.Stop()
+            bodyHandle = nil
+        end
+        if on then bodyHandle = F.ScaleBody(bodyScale) end
+    end,
+})
+
+secBody:Slider({
+    Text = "体型倍率", Min = 0.5, Max = 3, Default = 1, Round = 0.1,
+    Callback = function(v)
+        bodyScale = v
+        if bodyOn then
+            if bodyHandle then bodyHandle.Stop() end
+            bodyHandle = F.ScaleBody(v)
+        end
+    end,
+})
+
+secBody:Button({
+    Text = "重生（清空角色）",
+    Callback = function()
+        F.Respawn()
+        hub:Notify("已请求重生", 2, false)
+    end,
+})
+
+local secEnv = tabChar:Section("环境")
+
 secEnv:Toggle({
     Text = "夜视（提亮 + 正午）", Default = false,
     Callback = function(on)
@@ -3142,7 +3817,6 @@ secFly:Toggle({
     Text = "飞行（BodyVelocity 老派）", Default = false,
     Callback = function(on)
         if on then
-            -- 两种飞行互斥：先把另一种关干净，再开这个
             if live.flyAlign then
                 live.flyAlign.Stop()
                 live.flyAlign = nil
@@ -3190,7 +3864,7 @@ secFly:Toggle({
 })
 
 secFly:Slider({
-    Text = "飞行速度", Min = 10, Max = 400, Default = RT.flySpeed,
+    Text = "飞行速度", Min = 10, Max = 500, Default = RT.flySpeed,
     Callback = function(v)
         RT.flySpeed = v
         if live.fly then live.fly.SetSpeed(v) end
@@ -3204,39 +3878,42 @@ local secTp = tabMove:Section("传送")
 local tpPos = { x = 0, y = 0, z = 0 }
 
 secTp:Slider({
-    Text = "目标 X", Min = -2048, Max = 2048, Default = 0,
+    Text = "目标 X", Min = -4096, Max = 4096, Default = 0,
     Callback = function(v) tpPos.x = v end,
 })
 secTp:Slider({
-    Text = "目标 Y", Min = -512, Max = 2048, Default = 0,
+    Text = "目标 Y", Min = -1024, Max = 4096, Default = 0,
     Callback = function(v) tpPos.y = v end,
 })
 secTp:Slider({
-    Text = "目标 Z", Min = -2048, Max = 2048, Default = 0,
+    Text = "目标 Z", Min = -4096, Max = 4096, Default = 0,
     Callback = function(v) tpPos.z = v end,
 })
 
--- Toggle 创建时不会回调，所以这里的初值必须和 Default 一致
 local tpSmooth = true
 secTp:Toggle({
     Text = "分步传送（每步 26 studs，穿位移校验）", Default = true,
     Callback = function(on) tpSmooth = on end,
 })
 
-local function doTeleport(pos)
+local function doTeleport(pos, label)
+    if not pos then
+        hub:Notify("没找到可用落点", 2, false)
+        return
+    end
     if tpSmooth then
         F.TeleportSmooth(pos)
     else
         F.Teleport(pos)
     end
-    hub:Notify(string.format("已传送 %d, %d, %d",
-        math.floor(pos.X), math.floor(pos.Y), math.floor(pos.Z)), 2)
+    hub:Notify(string.format("%s → %d, %d, %d", label or "已传送",
+        math.floor(pos.X), math.floor(pos.Y), math.floor(pos.Z)), 2.2, true)
 end
 
 secTp:Button({
     Text = "传送到上面三个坐标",
     Callback = function()
-        doTeleport(Vector3.new(tpPos.x, tpPos.y, tpPos.z))
+        doTeleport(Vector3.new(tpPos.x, tpPos.y, tpPos.z), "坐标传送")
     end,
 })
 
@@ -3249,51 +3926,127 @@ secTp:Button({
         local ray = c:ViewportPointToRay(m.X, m.Y)
         local hit = Workspace:Raycast(ray.Origin, ray.Direction * 5000, rayParams())
         local pos = hit and hit.Position or (ray.Origin + ray.Direction * 200)
-        doTeleport(pos + Vector3.new(0, 3, 0))
+        doTeleport(pos + Vector3.new(0, 3, 0), "鼠标传送")
     end,
 })
 
 secTp:Button({
     Text = "传送到最近玩家",
+    Callback = function() doTeleport(nearestPlayerPoint(), "最近玩家") end,
+})
+
+secTp:Button({
+    Text = "传送到随机玩家",
+    Callback = function() doTeleport(F.TeleportRandomPlayer(), "随机玩家") end,
+})
+
+secTp:Button({
+    Text = "传送回出生点",
     Callback = function()
-        local _, myRoot = parts()
-        if not myRoot then return end
-        local best, bestD
-        for _, pl in ipairs(Players:GetPlayers()) do
-            if pl ~= LP and pl.Character then
-                local root = pl.Character:FindFirstChild("HumanoidRootPart")
-                local hum = pl.Character:FindFirstChildOfClass("Humanoid")
-                if root and hum and hum.Health > 0 then
-                    local d = (root.Position - myRoot.Position).Magnitude
-                    if not bestD or d < bestD then bestD, best = d, root.Position end
-                end
-            end
-        end
-        if best then
-            doTeleport(best + Vector3.new(0, 3, 0))
-        else
-            hub:Notify("附近没有其他玩家", 2)
-        end
+        if not F.TeleportSpawn() then hub:Notify("没找到 SpawnLocation", 2, false) end
     end,
+})
+
+secTp:Button({
+    Text = "垂直上升 50 studs",
+    Callback = function() F.Vertical(50) end,
+})
+
+secTp:Button({
+    Text = "垂直下降 50 studs",
+    Callback = function() F.Vertical(-50) end,
 })
 
 -- ── 视觉 ────────────────────────────────────────────────────────────
 local tabVisual = hub:Tab("视觉", "◉")
-local secEsp = tabVisual:Section("ESP")
+local secEsp = tabVisual:Section("玩家 ESP")
 
 secEsp:Toggle({
-    Text = "玩家轮廓（Highlight）", Default = false,
+    Text = "轮廓（Highlight）", Default = false,
     Callback = function(on) ESP.outline = on end,
 })
 
 secEsp:Toggle({
-    Text = "玩家名字 / 距离 / 血量", Default = false,
+    Text = "名字 / 距离 / 血量", Default = false,
     Callback = function(on) ESP.nameTag = on end,
 })
 
-secEsp:Label("两档可同时开。Highlight 最省性能，名字档每 0.2 秒刷新一次。")
+secEsp:Toggle({
+    Text = "屏幕方框（Box）", Default = false,
+    Callback = function(on) ESP.boxOn = on end,
+})
+
+secEsp:Toggle({
+    Text = "追踪线（Tracer）", Default = false,
+    Callback = function(on) ESP.tracerOn = on end,
+})
+
+secEsp:Label("四档可同时开：轮廓最省性能，方框/追踪线每帧重算。")
+
+local secLook = tabVisual:Section("画面")
+
+secLook:Toggle({
+    Text = "全亮 Fullbright", Default = false,
+    Callback = function(on)
+        if on then
+            live.fullbright = F.Fullbright()
+        elseif live.fullbright then
+            live.fullbright.Stop()
+            live.fullbright = nil
+        end
+    end,
+})
+
+secLook:Toggle({
+    Text = "去阴影", Default = false,
+    Callback = function(on)
+        if on then
+            live.noShadow = F.NoShadow()
+        elseif live.noShadow then
+            live.noShadow.Stop()
+            live.noShadow = nil
+        end
+    end,
+})
+
+secLook:Toggle({
+    Text = "清除天空盒", Default = false,
+    Callback = function(on)
+        if on then
+            live.clearSky = F.ClearSky()
+        elseif live.clearSky then
+            live.clearSky.Stop()
+            live.clearSky = nil
+        end
+    end,
+})
+
+secLook:Toggle({
+    Text = "清除粒子 / 烟雾 / 火焰", Default = false,
+    Callback = function(on)
+        if on then
+            live.clearParticles = F.ClearParticles()
+        elseif live.clearParticles then
+            live.clearParticles.Stop()
+            live.clearParticles = nil
+        end
+    end,
+})
+
+secLook:Toggle({
+    Text = "锁定第一人称", Default = false,
+    Callback = function(on)
+        if on then
+            live.firstPerson = F.FirstPerson()
+        elseif live.firstPerson then
+            live.firstPerson.Stop()
+            live.firstPerson = nil
+        end
+    end,
+})
 
 local secCross = tabVisual:Section("准心")
+
 secCross:Toggle({
     Text = "显示瞄准 FOV 圆环", Default = true,
     Callback = function(on)
@@ -3326,7 +4079,7 @@ secAim:Dropdown({
             local ok = installSilent()
             if not ok then
                 Aim.Set({ mode = "camera" })
-                hub:Notify(Aim._degraded or "silent 不可用，已切 camera", 4)
+                hub:Notify(Aim._degraded or "silent 不可用，已切 camera", 4, false)
             end
         end
     end,
@@ -3338,12 +4091,12 @@ secAim:Dropdown({
 })
 
 secAim:Slider({
-    Text = "FOV 半径（像素）", Min = 20, Max = 600, Default = RT.aimFov,
+    Text = "FOV 半径（像素）", Min = 20, Max = 800, Default = RT.aimFov,
     Callback = function(v) RT.aimFov = v; Aim.Set({ fov = v }) end,
 })
 
 secAim:Slider({
-    Text = "最大距离（studs）", Min = 50, Max = 2000, Default = 600,
+    Text = "最大距离（studs）", Min = 50, Max = 3000, Default = 600,
     Callback = function(v) Aim.Set({ maxDist = v }) end,
 })
 
@@ -3367,37 +4120,200 @@ secAim:Toggle({
     Callback = function(on) Aim.Set({ teamCheck = on }) end,
 })
 
-secAim:Label("silent：只改 mouse.Hit/UnitRay，视角不动。游戏用相机射线算弹道时，")
-secAim:Label("在控制台执行 getgenv().__HubAim.InstallCameraRayHook()。")
-secAim:Label("服务器算弹道（发的是方向量）时：")
-secAim:Label("getgenv().__HubAim.InstallRemoteHook(路径.到.Remote)")
+local secHit = tabCombat:Section("命中与弹道")
 
--- ── 穿透 ────────────────────────────────────────────────────────────
-local tabBreach = hub:Tab("穿透", "▣")
-local secDoor = tabBreach:Section("门洞导航")
-secDoor:Button({
-    Text = "走到最近门洞并穿过",
-    Callback = function() DoorNav.Go() end,
+secHit:Toggle({
+    Text = "命中盒放大（目标碰撞体 ×2）", Default = false,
+    Callback = function(on)
+        if on then
+            live.hitbox = F.Hitbox(2)
+        elseif live.hitbox then
+            live.hitbox.Stop()
+            live.hitbox = nil
+        end
+    end,
 })
-secDoor:Button({
-    Text = "只扫描（显示方向与距离）",
-    Callback = function() DoorNav.Scan() end,
-})
-local doorStat = secDoor:Label("待机")
-secDoor:Label("目标结构里 Walls / Structures 有 clip 检测，但 doorway 中间那块")
-secDoor:Label("CanCollide=false 的空洞属于合法通行，不触发回弹。")
 
--- 状态刷新
-task.spawn(function()
-    while true do
-        task.wait(0.3)
-        pcall(function()
-            if doorStat and doorStat.Parent then
-                doorStat.Text = DoorNav.status
-            end
-        end)
-    end
+secHit:Toggle({
+    Text = "视角锁定（相机朝向钉死）", Default = false,
+    Callback = function(on)
+        if on then
+            live.noRecoil = F.LockView()
+        elseif live.noRecoil then
+            live.noRecoil.Stop()
+            live.noRecoil = nil
+        end
+    end,
+})
+
+secHit:Toggle({
+    Text = "无扩散（改手上工具属性）", Default = false,
+    Callback = function(on)
+        if on then
+            live.noSpread = F.NoSpread()
+        elseif live.noSpread then
+            live.noSpread.Stop()
+            live.noSpread = nil
+        end
+    end,
+})
+
+local clickInterval = 0.05
+secHit:Toggle({
+    Text = "自动点击（左键连点）", Default = false,
+    Callback = function(on)
+        if on then
+            live.autoClick = F.AutoClick(clickInterval)
+        elseif live.autoClick then
+            live.autoClick.Stop()
+            live.autoClick = nil
+        end
+    end,
+})
+
+secHit:Slider({
+    Text = "连点间隔（秒）", Min = 0.01, Max = 0.5, Default = 0.05, Round = 0.01,
+    Callback = function(v)
+        clickInterval = v
+        if live.autoClick then
+            live.autoClick.Stop()
+            live.autoClick = F.AutoClick(v)
+        end
+    end,
+})
+
+secHit:Label("silent 只改 mouse.Hit/UnitRay；相机射线弹道用 InstallCameraRayHook()；")
+secHit:Label("服务器弹道用 InstallRemoteHook(remote)。")
+
+-- ── 世界 ────────────────────────────────────────────────────────────
+local tabWorld = hub:Tab("世界", "🌍")
+local secWorld = tabWorld:Section("环境参数")
+
+secWorld:Slider({
+    Text = "时间（ClockTime）", Min = 0, Max = 24, Default = RT.clockTime, Round = 0.5,
+    Callback = function(v) RT.clockTime = v; F.SetTime(v) end,
+})
+
+secWorld:Slider({
+    Text = "重力（Gravity）", Min = 0, Max = 500, Default = RT.gravity,
+    Callback = function(v) RT.gravity = v; F.SetGravity(v) end,
+})
+
+secWorld:Slider({
+    Text = "亮度（Brightness）", Min = 0, Max = 5, Default = 1, Round = 0.1,
+    Callback = function(v) F.SetBrightness(v) end,
+})
+
+secWorld:Button({
+    Text = "恢复默认重力 196.2",
+    Callback = function() RT.gravity = 196.2; F.SetGravity(196.2) end,
+})
+
+local secServer = tabWorld:Section("服务器")
+
+local serverInfoLabel = secServer:Label("读取中…")
+task.defer(function()
+    pcall(function() serverInfoLabel.Text = F.ServerInfo() end)
 end)
+
+secServer:Button({
+    Text = "刷新服务器信息",
+    Callback = function()
+        serverInfoLabel.Text = F.ServerInfo()
+        hub:Notify("已刷新", 1.6, true)
+    end,
+})
+
+secServer:Button({
+    Text = "复制 JobId 到剪贴板",
+    Callback = function()
+        pcall(function() setclipboard(tostring(game.JobId)) end)
+        hub:Notify("JobId 已复制", 2, true)
+    end,
+})
+
+-- ── 工具 ────────────────────────────────────────────────────────────
+local tabUtil = hub:Tab("工具", "🛠")
+local secChat = tabUtil:Section("聊天")
+
+secChat:Button({
+    Text = "发送：gg",
+    Callback = function() F.Chat("gg") end,
+})
+secChat:Button({
+    Text = "发送：hello",
+    Callback = function() F.Chat("hello") end,
+})
+
+local secPlayer = tabUtil:Section("玩家")
+
+local playerNames = {}
+local playerDropdown = secPlayer:Dropdown({
+    Text = "选择玩家", Values = playerNames, Default = "—",
+    Callback = function() end,
+})
+
+secPlayer:Button({
+    Text = "刷新玩家列表",
+    Callback = function()
+        local names = {}
+        for _, pl in ipairs(Players:GetPlayers()) do
+            if pl ~= LP then table.insert(names, pl.Name) end
+        end
+        table.insert(names, 1, "—")
+        playerDropdown.Refresh(names, true)
+        hub:Notify(string.format("共 %d 名其他玩家", #names - 1), 2, true)
+    end,
+})
+
+secPlayer:Button({
+    Text = "传送到选中的玩家",
+    Callback = function()
+        local name = playerDropdown.Get()
+        local target = Players:FindFirstChild(name)
+        if target and target.Character then
+            local root = target.Character:FindFirstChild("HumanoidRootPart")
+            if root then doTeleport(root.Position + Vector3.new(0, 4, 0), target.Name) end
+        else
+            hub:Notify("先刷新列表并选中一个玩家", 2.2, false)
+        end
+    end,
+})
+
+local secServer2 = tabUtil:Section("服务器操作")
+
+secServer2:Button({
+    Text = "重新加入当前服务器",
+    Callback = function()
+        hub:Notify("正在重进…", 2, true)
+        task.delay(0.6, F.Rejoin)
+    end,
+})
+
+secServer2:Button({
+    Text = "跳转到同游戏其他服务器",
+    Callback = function()
+        hub:Notify("正在寻找服务器…", 2, true)
+        task.delay(0.6, F.ServerHop)
+    end,
+})
+
+local secCfgQuick = tabUtil:Section("快捷操作")
+
+secCfgQuick:Button({
+    Text = "一键关闭全部功能（F2）",
+    Callback = function()
+        for _, s in ipairs(Switches) do
+            pcall(function() s.ctl.Set(false) end)
+        end
+        hub:Notify("全部功能已关闭", 2, false)
+    end,
+})
+
+secCfgQuick:Button({
+    Text = "保存配置（F3）",
+    Callback = function() saveCfgRef() end,
+})
 
 -- ── 信息 ────────────────────────────────────────────────────────────
 local tabInfo = hub:Tab("信息", "ℹ")
@@ -3417,10 +4333,13 @@ local secCfg = tabInfo:Section("配置")
 local function saveCfg()
     local data = {
         walkspeed = RT.walkspeed,
+        jumpPower = RT.jumpPower,
         flySpeed = RT.flySpeed,
         aimMode = RT.aimMode,
         aimPart = RT.aimPart,
         aimFov = RT.aimFov,
+        gravity = RT.gravity,
+        clockTime = RT.clockTime,
     }
     local ok = pcall(function()
         if typeof(writefile) ~= "function" then error("no writefile") end
@@ -3428,6 +4347,8 @@ local function saveCfg()
     end)
     hub:Notify(ok and ("配置已保存到 " .. SAVE_FILE) or "当前 executor 不支持 writefile", 3)
 end
+
+saveCfgRef = saveCfg
 
 secCfg:Button({ Text = "保存配置（F3）", Callback = saveCfg })
 secCfg:Button({
