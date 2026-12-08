@@ -1,5 +1,5 @@
 --[[
-    Hub-All.luau  —  零依赖一体化脚本中心  v2.0
+    Hub-All.luau  —  零依赖一体化脚本中心  v2.1 UI Refresh
     ══════════════════════════════════════════════════════════════════════
     由 D:\ds4.1\gh\template\ 下六个模板合并而成（不是简单拼接，是重构）：
 
@@ -28,9 +28,10 @@
       4) 卸载：getgenv().__Hub:Destroy()   —— 会关功能、断连接、还原 hook
 
     ── 快捷键 ───────────────────────────────────────────────────────
-      F1  显示 / 隐藏窗口
+      F4  显示 / 隐藏窗口
       F2  一键关闭全部功能（窗口保留）
       F3  保存当前配置（executor 支持 writefile 时）
+      每个功能开关和操作按钮都可独立绑定键位
 
     ── 依赖 ─────────────────────────────────────────────────────────
       必需：无
@@ -49,13 +50,14 @@ local RunService   = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Lighting     = game:GetService("Lighting")
 local StarterGui   = game:GetService("StarterGui")
+local GuiService   = game:GetService("GuiService")
 local HttpService  = game:GetService("HttpService")
 local Workspace    = workspace
 
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
-local VERSION  = "2.0"
+local VERSION  = "2.1"
 local SAVE_FILE = "HubAll.json"
 
 local function cam()
@@ -65,20 +67,22 @@ end
 local CFG = {
     Title    = "一体化脚本中心",
     Subtitle = "zero-dependency · v" .. VERSION,
-    Footer   = "F1 显隐  |  F2 全部关闭  |  F3 保存配置",
+    Footer   = "F4 面板  ·  F2 全部关闭  ·  F3 保存配置  ·  每个开关可绑定快捷键",
     Theme = {
-        Bg     = Color3.fromRGB(18, 19, 24),
-        Panel  = Color3.fromRGB(24, 26, 32),
-        Card   = Color3.fromRGB(30, 33, 40),
-        Accent = Color3.fromRGB(110, 190, 255),
-        Ok     = Color3.fromRGB(110, 240, 160),
-        Warn   = Color3.fromRGB(255, 190, 110),
-        Bad    = Color3.fromRGB(255, 120, 120),
-        Text   = Color3.fromRGB(232, 236, 245),
-        Dim    = Color3.fromRGB(140, 145, 158),
-        Line   = Color3.fromRGB(48, 52, 62),
+        Bg      = Color3.fromRGB(11, 15, 23),
+        Panel   = Color3.fromRGB(15, 21, 32),
+        Card    = Color3.fromRGB(20, 29, 43),
+        Row     = Color3.fromRGB(17, 25, 38),
+        Accent  = Color3.fromRGB(93, 226, 192),
+        Accent2 = Color3.fromRGB(133, 126, 255),
+        Ok      = Color3.fromRGB(93, 226, 192),
+        Warn    = Color3.fromRGB(255, 190, 105),
+        Bad     = Color3.fromRGB(255, 116, 135),
+        Text    = Color3.fromRGB(235, 242, 250),
+        Dim     = Color3.fromRGB(137, 153, 174),
+        Line    = Color3.fromRGB(37, 51, 70),
     },
-    Size = UDim2.fromOffset(580, 420),
+    Size = UDim2.fromOffset(660, 480),
 }
 
 local T = CFG.Theme
@@ -107,12 +111,34 @@ local function addStop(fn)
     return fn
 end
 
--- 开关控件登记（给 F2 一键关闭用）
+-- 可绑定热键的条目：开关放进 Switches（也供 F2 全关），按钮只放进 Bindings。
 local Switches = {}
+local Bindings = {}
+
+local function prettyKey(keyCode)
+    if not keyCode then return "KEY" end
+    local name = keyCode.Name
+    local aliases = {
+        LeftControl = "LCTRL", RightControl = "RCTRL",
+        LeftShift = "LSHIFT", RightShift = "RSHIFT",
+        LeftAlt = "LALT", RightAlt = "RALT",
+        Backspace = "BKSP", Return = "ENTER",
+        PageUp = "PGUP", PageDown = "PGDN",
+    }
+    return aliases[name] or name:upper()
+end
 
 local function regSwitch(ctl, name)
-    table.insert(Switches, { ctl = ctl, name = name })
-    return ctl
+    local entry = { ctl = ctl, name = name, keyCode = nil, kind = "toggle" }
+    table.insert(Switches, entry)
+    table.insert(Bindings, entry)
+    return entry
+end
+
+local function regAction(name, action)
+    local entry = { name = name, action = action, keyCode = nil, kind = "action" }
+    table.insert(Bindings, entry)
+    return entry
 end
 
 -- ══════════════════════════════════════════════════════════════════════
@@ -121,7 +147,12 @@ end
 local function mk(class, props, parent)
     local o = Instance.new(class)
     for k, v in pairs(props or {}) do o[k] = v end
-    if parent then o.Parent = parent end
+    if parent then
+        o.Parent = parent
+        if parent:IsA("GuiObject") and o:IsA("GuiObject") then
+            o.ZIndex = math.max(o.ZIndex, parent.ZIndex)
+        end
+    end
     return o
 end
 
@@ -136,6 +167,13 @@ local function stroke(inst, color, thickness, alpha)
         Transparency = alpha or 0.35,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
     }, inst)
+end
+
+local function pointOver(guiObject, point)
+    local p = guiObject.AbsolutePosition
+    local s = guiObject.AbsoluteSize
+    return point.X >= p.X and point.X <= p.X + s.X
+        and point.Y >= p.Y and point.Y <= p.Y + s.Y
 end
 
 local function notify(text, dur)
@@ -181,7 +219,7 @@ do
 end
 
 function Hub.new(cfg)
-    local self = setmetatable({ tabs = {}, switches = Switches }, Hub)
+    local self = setmetatable({ tabs = {}, switches = Switches, _open = false, _animToken = 0 }, Hub)
     cfg = cfg or {}
     local title    = cfg.Title    or CFG.Title
     local subtitle = cfg.Subtitle or CFG.Subtitle
@@ -202,11 +240,30 @@ function Hub.new(cfg)
         BackgroundTransparency = 1,
     }, gui)
 
-    -- 初始位置一律用纯 Offset 表达，拖动时才能和 Position 自洽
-    -- （AbsolutePosition 在本客户端比 Position 小 58px，混用会让拖动跳一下）
+    -- Overlay 是独立层：面板收起时，常驻状态栈与 Toast 仍然可见。
+    local overlayGui = mk("ScreenGui", {
+        Name = "HubAllOverlay",
+        ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        DisplayOrder = 101,
+        IgnoreGuiInset = true,
+    }, PG)
+
+    -- 用 IgnoreGuiInset + 纯 Offset，面板与屏幕坐标一一对应。
     local vp0 = (cam() and cam().ViewportSize) or Vector2.new(1920, 1080)
     local initX = math.max(0, vp0.X - size.X.Offset - 24)
-    local initY = 60
+    local initY = 70
+
+    local shadow = mk("Frame", {
+        Name = "WindowShadow",
+        Size = size,
+        Position = UDim2.fromOffset(initX + 7, initY + 8),
+        BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+        BackgroundTransparency = 0.38,
+        BorderSizePixel = 0,
+        ZIndex = 0,
+    }, root)
+    round(shadow, 18)
 
     local win = mk("Frame", {
         Name = "Window",
@@ -214,75 +271,182 @@ function Hub.new(cfg)
         -- 默认贴右上：面板居中/贴左上时，游戏里左键点击会误触开关和滑块
         Position = UDim2.fromOffset(initX, initY),
         BackgroundColor3 = T.Bg,
+        BackgroundTransparency = 0.12,
         BorderSizePixel = 0,
         ClipsDescendants = true,
+        ZIndex = 1,
     }, root)
-    round(win, 10)
-    stroke(win, T.Line, 1, 0.25)
+    local winScale = mk("UIScale", { Scale = 1 }, win)
+    round(win, 16)
+    stroke(win, T.Line, 1, 0.18)
 
-    -- 标题栏
+    -- 标题栏：品牌块 + 标题 + 状态胶囊
     local bar = mk("Frame", {
         Name = "Bar",
-        Size = UDim2.new(1, 0, 0, 46),
+        Size = UDim2.new(1, 0, 0, 64),
         BackgroundColor3 = T.Panel,
         BorderSizePixel = 0,
+        ZIndex = 2,
     }, win)
+    mk("UIGradient", {
+        Color = ColorSequence.new({
+            ColorSequenceKeypoint.new(0, Color3.fromRGB(19, 32, 46)),
+            ColorSequenceKeypoint.new(1, Color3.fromRGB(15, 21, 32)),
+        }),
+        Rotation = 0,
+    }, bar)
 
+    local logo = mk("Frame", {
+        Name = "BrandMark",
+        Size = UDim2.fromOffset(38, 38),
+        Position = UDim2.fromOffset(16, 13),
+        BackgroundColor3 = T.Accent,
+        BorderSizePixel = 0,
+        ZIndex = 3,
+    }, bar)
+    round(logo, 12)
+    mk("UIGradient", {
+        Color = ColorSequence.new(T.Accent, T.Accent2),
+        Rotation = 35,
+    }, logo)
     mk("TextLabel", {
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(16, 6),
-        Size = UDim2.new(1, -90, 0, 18),
+        Size = UDim2.fromScale(1, 1),
+        Font = Enum.Font.GothamBlack,
+        TextSize = 17,
+        TextColor3 = T.Bg,
+        Text = "H",
+        ZIndex = 4,
+    }, logo)
+
+    mk("TextLabel", {
+        Name = "Title",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(66, 11),
+        Size = UDim2.new(1, -210, 0, 23),
         Font = Enum.Font.GothamBold,
-        TextSize = 14,
+        TextSize = 16,
         TextColor3 = T.Text,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = title,
+        ZIndex = 3,
     }, bar)
 
     mk("TextLabel", {
+        Name = "Subtitle",
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(16, 24),
-        Size = UDim2.new(1, -90, 0, 14),
+        Position = UDim2.fromOffset(67, 36),
+        Size = UDim2.new(1, -215, 0, 15),
         Font = Enum.Font.Gotham,
-        TextSize = 11,
+        TextSize = 10,
         TextColor3 = T.Dim,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = subtitle,
+        ZIndex = 3,
     }, bar)
 
-    mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 1),
-        Position = UDim2.new(0, 0, 1, -1),
-        BackgroundColor3 = T.Line,
+    local titleSheen = mk("Frame", {
+        Name = "TitleSheen",
+        Position = UDim2.fromOffset(-180, 0),
+        Size = UDim2.new(0, 150, 1, 0),
+        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        BackgroundTransparency = 0.9,
         BorderSizePixel = 0,
+        ZIndex = 2,
+        ClipsDescendants = true,
+    }, bar)
+    mk("UIGradient", {
+        Transparency = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 1),
+            NumberSequenceKeypoint.new(0.5, 0.55),
+            NumberSequenceKeypoint.new(1, 1),
+        }),
+        Rotation = 15,
+    }, titleSheen)
+
+    local ready = mk("Frame", {
+        Name = "ReadyBadge",
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -54, 0, 19),
+        Size = UDim2.fromOffset(76, 26),
+        BackgroundColor3 = Color3.fromRGB(22, 51, 53),
+        BorderSizePixel = 0,
+        ZIndex = 3,
+    }, bar)
+    round(ready, 13)
+    local readyDot = mk("Frame", {
+        Size = UDim2.fromOffset(6, 6),
+        Position = UDim2.fromOffset(10, 10),
+        BackgroundColor3 = T.Accent,
+        BorderSizePixel = 0,
+        ZIndex = 4,
+    }, ready)
+    round(readyDot, 3)
+    mk("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(22, 0),
+        Size = UDim2.new(1, -25, 1, 0),
+        Font = Enum.Font.GothamBold,
+        TextSize = 9,
+        TextColor3 = T.Accent,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "READY",
+        ZIndex = 4,
+    }, ready)
+
+    mk("Frame", {
+        Size = UDim2.new(1, 0, 0, 2),
+        Position = UDim2.new(0, 0, 1, -2),
+        BackgroundColor3 = T.Accent,
+        BorderSizePixel = 0,
+        ZIndex = 4,
     }, bar)
 
     local close = mk("TextButton", {
-        Size = UDim2.fromOffset(26, 26),
-        Position = UDim2.new(1, -36, 0, 10),
-        BackgroundColor3 = Color3.fromRGB(52, 32, 36),
+        Name = "Close",
+        Size = UDim2.fromOffset(28, 28),
+        Position = UDim2.new(1, -40, 0, 18),
+        BackgroundColor3 = Color3.fromRGB(44, 31, 44),
         BorderSizePixel = 0,
         Font = Enum.Font.GothamBold,
         Text = "×",
-        TextSize = 16,
-        TextColor3 = Color3.fromRGB(255, 180, 180),
+        TextSize = 17,
+        TextColor3 = Color3.fromRGB(255, 157, 173),
         AutoButtonColor = false,
+        ZIndex = 5,
     }, bar)
-    round(close, 6)
+    round(close, 9)
+    close.MouseEnter:Connect(function()
+        TweenService:Create(close, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(83, 40, 55) }):Play()
+    end)
+    close.MouseLeave:Connect(function()
+        TweenService:Create(close, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(44, 31, 44) }):Play()
+    end)
     close.MouseButton1Click:Connect(function() gui.Enabled = false end)
 
-    -- 左侧页签栏
+    -- 左侧导航
     local side = mk("Frame", {
         Name = "Side",
-        Size = UDim2.new(0, 138, 1, -69),
-        Position = UDim2.fromOffset(0, 46),
+        Size = UDim2.new(0, 158, 1, -90),
+        Position = UDim2.fromOffset(0, 64),
         BackgroundColor3 = T.Panel,
         BorderSizePixel = 0,
     }, win)
+    mk("TextLabel", {
+        Name = "NavCaption",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(17, 13),
+        Size = UDim2.new(1, -28, 0, 15),
+        Font = Enum.Font.GothamBold,
+        TextSize = 9,
+        TextColor3 = T.Dim,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "WORKSPACE",
+    }, side)
 
     local sideList = mk("ScrollingFrame", {
-        Size = UDim2.new(1, 0, 1, -8),
-        Position = UDim2.fromOffset(0, 4),
+        Size = UDim2.new(1, 0, 1, -39),
+        Position = UDim2.fromOffset(0, 34),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScrollBarThickness = 2,
@@ -290,38 +454,55 @@ function Hub.new(cfg)
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
     }, side)
-    mk("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, sideList)
-    mk("UIPadding", { PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }, sideList)
+    mk("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, sideList)
+    mk("UIPadding", {
+        PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
+        PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 8),
+    }, sideList)
 
     -- 右侧内容区
     local content = mk("Frame", {
         Name = "Content",
-        Size = UDim2.new(1, -138, 1, -69),
-        Position = UDim2.fromOffset(138, 46),
+        Size = UDim2.new(1, -158, 1, -90),
+        Position = UDim2.fromOffset(158, 64),
         BackgroundTransparency = 1,
     }, win)
 
     -- 底栏
-    mk("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 22),
-        Position = UDim2.new(0, 0, 1, -22),
+    local footerBar = mk("Frame", {
+        Name = "Footer",
+        Size = UDim2.new(1, 0, 0, 26),
+        Position = UDim2.new(0, 0, 1, -26),
         BackgroundColor3 = T.Panel,
         BorderSizePixel = 0,
-        Font = Enum.Font.Gotham,
-        TextSize = 11,
+    }, win)
+    mk("Frame", {
+        Size = UDim2.new(1, 0, 0, 1),
+        BackgroundColor3 = T.Line,
+        BorderSizePixel = 0,
+    }, footerBar)
+    mk("TextLabel", {
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(14, 1),
+        Size = UDim2.new(1, -28, 1, -1),
+        Font = Enum.Font.GothamMedium,
+        TextSize = 10,
         TextColor3 = T.Dim,
         Text = footer,
-    }, win)
+        TextXAlignment = Enum.TextXAlignment.Center,
+    }, footerBar)
 
-    self.gui, self.win, self.sideList, self.content = gui, win, sideList, content
+    self.gui, self.overlayGui, self.win, self.winScale, self.shadow, self.sideList, self.content = gui, overlayGui, win, winScale, shadow, sideList, content
+    self._restPosition = win.Position
 
     -- 拖动（带屏幕边界钳制，防止拖出视口后标题栏找不回来）
     local dragging, dragStart, startAbs = false, nil, nil
 
     local function clampToViewport(x, y)
         local vp = (cam() and cam().ViewportSize) or Vector2.new(1920, 1080)
+        local inset = GuiService:GetGuiInset()
         x = math.clamp(x, 0, math.max(0, vp.X - size.X.Offset))
-        y = math.clamp(y, 0, math.max(0, vp.Y - size.Y.Offset))
+        y = math.clamp(y, 0, math.max(0, vp.Y - inset.Y - size.Y.Offset))
         return x, y
     end
 
@@ -337,9 +518,11 @@ function Hub.new(cfg)
         if not dragging then return end
         if input.UserInputType ~= Enum.UserInputType.MouseMovement
         and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        local d = UIS:GetMouseLocation() - dragStart
+        local mouseNow = UIS:GetMouseLocation()
+        local d = mouseNow - dragStart
         local nx, ny = clampToViewport(startAbs.X + d.X, startAbs.Y + d.Y)
         win.Position = UDim2.fromOffset(nx, ny)
+        shadow.Position = UDim2.fromOffset(nx + 7, ny + 8)
     end)
     UIS.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -348,111 +531,594 @@ function Hub.new(cfg)
         end
     end)
 
-    -- 通知容器
+    -- Toast 栈：动画提示永远独立于主面板的显隐状态。
     local notes = mk("Frame", {
         Name = "Notes",
         AnchorPoint = Vector2.new(1, 0),
-        Position = UDim2.new(1, -16, 0, 84),
-        Size = UDim2.fromOffset(280, 320),
+        Position = UDim2.new(1, -18, 0, 18),
+        Size = UDim2.fromOffset(310, 360),
         BackgroundTransparency = 1,
-    }, gui)
+        ZIndex = 50,
+    }, overlayGui)
     mk("UIListLayout", {
-        Padding = UDim.new(0, 6),
+        Padding = UDim.new(0, 8),
         HorizontalAlignment = Enum.HorizontalAlignment.Right,
         VerticalAlignment = Enum.VerticalAlignment.Top,
+        SortOrder = Enum.SortOrder.LayoutOrder,
     }, notes)
     self.notes = notes
+
+    -- 面板打开时才使用场景模糊，常驻 dock 和 toast 放在独立 overlay。
+    local blur = Instance.new("BlurEffect")
+    blur.Name = "HubAllGlassBlur"
+    blur.Size = 0
+    blur.Parent = Lighting
+    self.blur = blur
+
+    -- 常驻运行状态 dock：关闭主面板时仍显示当前启用功能。
+    local dockWidth = 224
+    -- AnchorPoint.X=1，Dock 的 X 是右边缘：紧贴窗口左侧留 14px 间距。
+    local dockX = math.max(dockWidth + 12, initX - 14)
+    self._dockBaseX = dockX
+    self.dockPosition = UDim2.fromOffset(dockX, initY + 6)
+    self.dockHiddenPosition = UDim2.fromOffset(dockX + 18, initY + 6)
+    local dock = mk("Frame", {
+        Name = "ActiveDock",
+        AnchorPoint = Vector2.new(1, 0),
+        Position = self.dockHiddenPosition,
+        Size = UDim2.fromOffset(dockWidth, 190),
+        BackgroundColor3 = T.Panel,
+        BackgroundTransparency = 0.14,
+        BorderSizePixel = 0,
+        Visible = false,
+        ClipsDescendants = true,
+        ZIndex = 20,
+    }, overlayGui)
+    round(dock, 15)
+    stroke(dock, Color3.fromRGB(112, 186, 190), 1, 0.48)
+    mk("UIGradient", {
+        Color = ColorSequence.new(Color3.fromRGB(22, 43, 52), T.Panel),
+        Rotation = 90,
+    }, dock)
+    mk("TextLabel", {
+        Name = "ActiveTitle",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(14, 10),
+        Size = UDim2.new(1, -86, 0, 16),
+        Font = Enum.Font.GothamBold,
+        TextSize = 9,
+        TextColor3 = T.Dim,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = "RUNNING NOW",
+        ZIndex = 22,
+    }, dock)
+    local count = mk("TextLabel", {
+        Name = "ActiveCount",
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -12, 0, 9),
+        Size = UDim2.fromOffset(54, 18),
+        BackgroundColor3 = Color3.fromRGB(22, 51, 53),
+        BorderSizePixel = 0,
+        Font = Enum.Font.GothamBold,
+        TextSize = 8,
+        TextColor3 = T.Accent,
+        Text = "ACTIVE  00",
+        ZIndex = 22,
+    }, dock)
+    round(count, 8)
+    mk("Frame", {
+        Name = "DockRule",
+        Position = UDim2.fromOffset(13, 34),
+        Size = UDim2.new(1, -26, 0, 1),
+        BackgroundColor3 = T.Line,
+        BorderSizePixel = 0,
+        ZIndex = 22,
+    }, dock)
+    local empty = mk("TextLabel", {
+        Name = "ActiveEmpty",
+        BackgroundTransparency = 1,
+        Visible = true,
+        Position = UDim2.fromOffset(13, 44),
+        Size = UDim2.new(1, -26, 0, 38),
+        Font = Enum.Font.Gotham,
+        TextSize = 9,
+        TextColor3 = T.Dim,
+        TextWrapped = true,
+        Text = "Nothing active.\nEnabled features stay pinned here.",
+        ZIndex = 22,
+    }, dock)
+    local activeList = mk("ScrollingFrame", {
+        Name = "ActiveList",
+        Position = UDim2.fromOffset(10, 42),
+        Size = UDim2.new(1, -20, 1, -52),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        ScrollBarThickness = 2,
+        ScrollBarImageColor3 = T.Accent,
+        CanvasSize = UDim2.new(),
+        AutomaticCanvasSize = Enum.AutomaticSize.Y,
+        ZIndex = 22,
+    }, dock)
+    mk("UIListLayout", {
+        Padding = UDim.new(0, 5),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, activeList)
+    mk("UIPadding", {
+        PaddingLeft = UDim.new(0, 2), PaddingRight = UDim.new(0, 2),
+        PaddingTop = UDim.new(0, 2), PaddingBottom = UDim.new(0, 5),
+    }, activeList)
+    self.ActiveDock, self.activeList = dock, activeList
+    self.activeCount, self.activeEmpty = count, empty
+
+    local shineTween = TweenService:Create(titleSheen, TweenInfo.new(3.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1), {
+        Position = UDim2.new(1, 180, 0, 0),
+    })
+    shineTween:Play()
+    self.shineTween = shineTween
 
     return self
 end
 
-function Hub:Notify(text, dur)
+function Hub:Notify(text, dur, enabled)
+    local positive = enabled ~= false
+    if positive and self._positiveToast then
+        pcall(task.cancel, self._positiveToast)
+        self._positiveToast = nil
+    end
+    if positive then self._positiveToast = task.delay(dur or 2.8, function() self._positiveToast = nil end) end
+    local accent = positive and T.Accent or T.Bad
+    local tint = positive and Color3.fromRGB(19, 47, 46) or Color3.fromRGB(49, 27, 39)
     local card = mk("Frame", {
-        Size = UDim2.fromOffset(260, 40),
-        BackgroundColor3 = T.Card,
+        Name = "GlassToast",
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, 30, 0, 0),
+        Size = UDim2.fromOffset(290, 58),
+        BackgroundColor3 = T.Panel,
+        BackgroundTransparency = 0.12,
         BorderSizePixel = 0,
-        BackgroundTransparency = 0.05,
+        ClipsDescendants = true,
+        ZIndex = 50,
     }, self.notes)
-    round(card, 8)
-    stroke(card, T.Accent, 1, 0.4)
-
-    mk("Frame", {
-        Size = UDim2.fromOffset(3, 26),
-        Position = UDim2.fromOffset(6, 7),
-        BackgroundColor3 = T.Accent,
-        BorderSizePixel = 0,
+    round(card, 15)
+    stroke(card, accent, 1, 0.32)
+    mk("UIGradient", {
+        Color = ColorSequence.new(tint, T.Card),
+        Rotation = 0,
     }, card)
 
+    local rail = mk("Frame", {
+        Name = "AccentRail",
+        Size = UDim2.new(0, 3, 1, -20),
+        Position = UDim2.fromOffset(9, 10),
+        BackgroundColor3 = accent,
+        BorderSizePixel = 0,
+        ZIndex = 52,
+    }, card)
+    round(rail, 2)
+
+    local icon = mk("Frame", {
+        Size = UDim2.fromOffset(28, 28),
+        Position = UDim2.fromOffset(21, 15),
+        BackgroundColor3 = tint,
+        BorderSizePixel = 0,
+        ZIndex = 51,
+    }, card)
+    round(icon, 10)
     mk("TextLabel", {
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(16, 0),
-        Size = UDim2.new(1, -24, 1, 0),
+        Size = UDim2.fromScale(1, 1),
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        TextColor3 = accent,
+        Text = positive and "✓" or "×",
+        ZIndex = 53,
+    }, icon)
+
+    mk("TextLabel", {
+        Name = "ToastTitle",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(59, 10),
+        Size = UDim2.new(1, -72, 0, 16),
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = accent,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = positive and "FEATURE ENABLED" or "FEATURE DISABLED",
+        ZIndex = 52,
+    }, card)
+    mk("TextLabel", {
+        Name = "ToastMessage",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(59, 29),
+        Size = UDim2.new(1, -72, 0, 18),
         Font = Enum.Font.GothamMedium,
-        TextSize = 12,
+        TextSize = 10,
         TextColor3 = T.Text,
-        TextWrapped = true,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = tostring(text),
+        ZIndex = 52,
     }, card)
 
-    task.delay(dur or 3, function()
-        if card and card.Parent then
-            TweenService:Create(card, TweenInfo.new(0.25), { BackgroundTransparency = 1 }):Play()
-            task.wait(0.26)
-            if card and card.Parent then card:Destroy() end
-        end
+    card.BackgroundTransparency = 1
+    card.Size = UDim2.fromOffset(270, 54)
+    TweenService:Create(card, TweenInfo.new(0.38, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+        Position = UDim2.new(1, 0, 0, 0),
+        Size = UDim2.fromOffset(290, 58),
+        BackgroundTransparency = 0.12,
+    }):Play()
+
+    task.delay(dur or 2.8, function()
+        if not (card and card.Parent) then return end
+        local out = TweenService:Create(card, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+            Position = UDim2.new(1, 28, 0, 0),
+            BackgroundTransparency = 1,
+        })
+        out:Play()
+        out.Completed:Wait()
+        if card and card.Parent then card:Destroy() end
     end)
+end
+
+function Hub:UpdateActive()
+    if not self.activeList then return end
+    for _, child in ipairs(self.activeList:GetChildren()) do
+        if child:IsA("Frame") and child.Name == "ActiveItem" then child:Destroy() end
+    end
+
+    local active = {}
+    for _, entry in ipairs(Bindings) do
+        if entry.kind == "toggle" and entry.showInDock ~= false and entry.ctl and entry.ctl.Get() then
+            table.insert(active, entry)
+        end
+    end
+
+    self.ActiveDock.Visible = #active > 0
+    self.activeCount.Text = string.format("ACTIVE  %02d", #active)
+    self.activeEmpty.Visible = #active == 0
+    if #active > 0 and not self.activeDockVisible then
+        self.activeDockVisible = true
+        self.ActiveDock.Visible = true
+        self.ActiveDock.BackgroundTransparency = 1
+        self.ActiveDock.Position = self.dockHiddenPosition
+        TweenService:Create(self.ActiveDock, TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Position = self.dockPosition,
+            BackgroundTransparency = 0.14,
+        }):Play()
+    elseif #active == 0 and self.activeDockVisible then
+        self.activeDockVisible = false
+        local dockTween = TweenService:Create(self.ActiveDock, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+            Position = self.dockHiddenPosition,
+            BackgroundTransparency = 1,
+        })
+        dockTween:Play()
+        dockTween.Completed:Connect(function()
+            if not self.activeDockVisible then self.ActiveDock.Visible = false end
+        end)
+    end
+    for i, entry in ipairs(active) do
+        local item = mk("Frame", {
+            Name = "ActiveItem",
+            Size = UDim2.new(1, 0, 0, 34),
+            BackgroundColor3 = Color3.fromRGB(19, 37, 43),
+            BorderSizePixel = 0,
+            LayoutOrder = i,
+        }, self.activeList)
+        round(item, 9)
+        local dot = mk("Frame", {
+            Size = UDim2.fromOffset(6, 6),
+            Position = UDim2.fromOffset(9, 14),
+            BackgroundColor3 = T.Accent,
+            BorderSizePixel = 0,
+        }, item)
+        round(dot, 3)
+        mk("TextLabel", {
+            BackgroundTransparency = 1,
+            Position = UDim2.fromOffset(22, 0),
+            Size = UDim2.new(1, -72, 1, 0),
+            Font = Enum.Font.GothamMedium,
+            TextSize = 9,
+            TextColor3 = T.Text,
+            TextXAlignment = Enum.TextXAlignment.Left,
+            TextTruncate = Enum.TextTruncate.AtEnd,
+            Text = entry.name,
+        }, item)
+        mk("TextLabel", {
+            BackgroundTransparency = 1,
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -8, 0.5, 0),
+            Size = UDim2.fromOffset(48, 20),
+            Font = Enum.Font.GothamBold,
+            TextSize = 8,
+            TextColor3 = T.Accent,
+            TextXAlignment = Enum.TextXAlignment.Right,
+            Text = entry.keyCode and prettyKey(entry.keyCode) or "ON",
+        }, item)
+    end
+end
+
+function Hub:SetOpen(open)
+    if not (self.gui and self.win) then return end
+    if open == nil then open = not self._open end
+    if self._open == open and self._initialized then return end
+    self._open = open
+    self._initialized = true
+    self._animToken += 1
+    local token = self._animToken
+
+    if self._open then
+        self.gui.Enabled = true
+        self.overlayGui.Enabled = true
+        self.overlayGui.Enabled = true
+        self.win.Visible = true
+        self.win.BackgroundTransparency = 0.12
+        self.win.Position = self._restPosition + UDim2.fromOffset(0, 14)
+        if self.winScale then self.winScale.Scale = 0.965 end
+        if self.shadow then self.shadow.Visible = true; self.shadow.BackgroundTransparency = 1 end
+        if self.blur then
+            TweenService:Create(self.blur, TweenInfo.new(0.36, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = 8 }):Play()
+        end
+        TweenService:Create(self.win, TweenInfo.new(0.48, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            Position = self._restPosition,
+            BackgroundTransparency = 0,
+        }):Play()
+        if self.winScale then
+            TweenService:Create(self.winScale, TweenInfo.new(0.52, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+                Scale = 1,
+            }):Play()
+        end
+        if self.shadow then
+            TweenService:Create(self.shadow, TweenInfo.new(0.42, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                BackgroundTransparency = 0.38,
+            }):Play()
+        end
+        if self.activeDockVisible then
+            TweenService:Create(self.ActiveDock, TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Position = self.dockPosition,
+            }):Play()
+        end
+    else
+        self.win.Visible = true
+        if self.blur then
+            TweenService:Create(self.blur, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Size = 0 }):Play()
+        end
+        local closeTween = TweenService:Create(self.win, TweenInfo.new(0.27, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+            Position = self._restPosition + UDim2.fromOffset(0, 12),
+            BackgroundTransparency = 1,
+        })
+        closeTween:Play()
+        if self.shadow then
+            TweenService:Create(self.shadow, TweenInfo.new(0.22), { BackgroundTransparency = 1 }):Play()
+        end
+        if self.activeDockVisible then
+            TweenService:Create(self.ActiveDock, TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Position = self.dockHiddenPosition,
+            }):Play()
+        end
+        closeTween.Completed:Connect(function()
+            if token == self._animToken and not self._open then
+                self.gui.Enabled = false
+                self.win.Visible = false
+            end
+        end)
+    end
+end
+
+function Hub:StartKeyBind(entry)
+    if self._bindingEntry then
+        self._bindingEntry.waiting = false
+        if self._bindingEntry.keyLabel then
+            self._bindingEntry.keyLabel.Text = self._bindingEntry.keyCode and prettyKey(self._bindingEntry.keyCode) or "NONE"
+            self._bindingEntry.keyLabel.TextColor3 = self._bindingEntry.keyCode and T.Accent or T.Dim
+        end
+    end
+    self._bindingEntry = entry
+    entry.waiting = true
+    if entry.keyLabel then
+        entry.keyLabel.Text = "PRESS KEY"
+        entry.keyLabel.TextColor3 = T.Warn
+    end
+    self:Notify("按任意键绑定「" .. entry.name .. "」；Esc 取消", 2.2, true)
+end
+
+function Hub:BindKey(keyCode)
+    local entry = self._bindingEntry
+    if not entry then return false end
+    self._bindingEntry = nil
+    entry.waiting = false
+
+    if keyCode == Enum.KeyCode.Escape or keyCode == Enum.KeyCode.Backspace then
+        entry.keyCode = nil
+        if entry.keyLabel then
+            entry.keyLabel.Text = "NONE"
+            entry.keyLabel.TextColor3 = T.Dim
+        end
+        self:Notify("已清除「" .. entry.name .. "」快捷键", 2, false)
+        return true
+    end
+
+    local conflict = nil
+    for _, other in ipairs(Bindings) do
+        if other ~= entry and other.keyCode == keyCode then conflict = other; break end
+    end
+    if conflict then
+        conflict.keyCode = nil
+        if conflict.keyLabel then
+            conflict.keyLabel.Text = "NONE"
+            conflict.keyLabel.TextColor3 = T.Dim
+        end
+        self:Notify("快捷键冲突，已从「" .. conflict.name .. "」移除", 2.4, false)
+    end
+
+    entry.keyCode = keyCode
+    if entry.keyLabel then
+        entry.keyLabel.Text = prettyKey(keyCode)
+        entry.keyLabel.TextColor3 = T.Accent
+    end
+    if entry.kind == "toggle" and entry.ctl and entry.ctl.Get() then
+        self:UpdateActive()
+    end
+    self:Notify("「" .. entry.name .. "」绑定到 " .. prettyKey(keyCode), 2, true)
+    return true
 end
 
 function Hub:Tab(name, icon)
     local t = setmetatable({ hub = self, name = name, order = #self.tabs + 1, secCount = 0 }, Tab)
 
-    local btn = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 32),
-        BackgroundColor3 = T.Card,
-        BackgroundTransparency = 1,
-        BorderSizePixel = 0,
-        AutoButtonColor = false,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 12,
-        TextColor3 = T.Dim,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Text = "  " .. (icon and (icon .. "  ") or "") .. name,
-        LayoutOrder = t.order,
-    }, self.sideList)
-    round(btn, 6)
-
     local page = mk("ScrollingFrame", {
+        Name = "Page_" .. tostring(t.order),
         Size = UDim2.new(1, 0, 1, 0),
         BackgroundTransparency = 1,
         BorderSizePixel = 0,
         ScrollBarThickness = 3,
-        ScrollBarImageColor3 = T.Line,
+        ScrollBarImageColor3 = T.Accent,
+        ScrollBarImageTransparency = 0.25,
         CanvasSize = UDim2.new(),
         AutomaticCanvasSize = Enum.AutomaticSize.Y,
         Visible = false,
     }, self.content)
-    mk("UIListLayout", { Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder }, page)
+
+    local pageHead = mk("Frame", {
+        Name = "PageHeader",
+        Size = UDim2.new(1, 0, 0, 52),
+        BackgroundTransparency = 1,
+        LayoutOrder = 0,
+    }, page)
+    mk("TextLabel", {
+        Name = "PageTitle",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(16, 5),
+        Size = UDim2.new(1, -32, 0, 24),
+        Font = Enum.Font.GothamBold,
+        TextSize = 18,
+        TextColor3 = T.Text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = name,
+    }, pageHead)
+    mk("TextLabel", {
+        Name = "PageSubtitle",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(17, 30),
+        Size = UDim2.new(1, -34, 0, 14),
+        Font = Enum.Font.Gotham,
+        TextSize = 9,
+        TextColor3 = T.Dim,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = string.upper(name) .. "  /  HUB CONTROL PANEL",
+    }, pageHead)
+
+    local pageLayout = mk("UIListLayout", {
+        Padding = UDim.new(0, 10),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, page)
+    pageLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+        page.CanvasSize = UDim2.new(0, 0, 0, pageLayout.AbsoluteContentSize.Y + 18)
+    end)
     mk("UIPadding", {
-        PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 12),
-        PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 10),
+        PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14),
+        PaddingTop = UDim.new(0, 10), PaddingBottom = UDim.new(0, 14),
     }, page)
 
-    t.btn, t.page = btn, page
+    -- Active marker + separate icon badge; button text stays readable at any scale
+    local btn = mk("TextButton", {
+        Name = "Tab_" .. tostring(t.order),
+        Size = UDim2.new(1, 0, 0, 42),
+        BackgroundColor3 = T.Panel,
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Text = "",
+        LayoutOrder = t.order,
+        ZIndex = 2,
+    }, self.sideList)
+    round(btn, 10)
+    local iconBadge = mk("Frame", {
+        Name = "IconBadge",
+        Size = UDim2.fromOffset(28, 28),
+        Position = UDim2.fromOffset(7, 7),
+        BackgroundColor3 = T.Card,
+        BorderSizePixel = 0,
+        ZIndex = 3,
+    }, btn)
+    round(iconBadge, 8)
+
+    local marker = mk("Frame", {
+        Name = "ActiveMarker",
+        Size = UDim2.fromOffset(3, 22),
+        Position = UDim2.fromOffset(0, 10),
+        BackgroundColor3 = T.Accent,
+        BorderSizePixel = 0,
+        Visible = false,
+        ZIndex = 4,
+    }, btn)
+    round(marker, 2)
+
+    local iconText = mk("TextLabel", {
+        BackgroundTransparency = 1,
+        Size = UDim2.fromScale(1, 1),
+        Font = Enum.Font.GothamBold,
+        TextSize = 14,
+        TextColor3 = T.Dim,
+        Text = icon or "·",
+        ZIndex = 4,
+    }, iconBadge)
+
+    local tabLabel = mk("TextLabel", {
+        Name = "TabLabel",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(44, 0),
+        Size = UDim2.new(1, -54, 1, 0),
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 11,
+        TextColor3 = T.Dim,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = name,
+        ZIndex = 3,
+    }, btn)
+
+    t.btn, t.page, t.marker, t.iconBadge, t.iconLabel, t.tabLabel = btn, page, marker, iconBadge, iconText, tabLabel
     table.insert(self.tabs, t)
 
-    btn.MouseButton1Click:Connect(function()
+    local function selectTab(selected)
         for _, other in ipairs(self.tabs) do
-            other.page.Visible = (other == t)
-            other.btn.TextColor3 = (other == t) and T.Text or T.Dim
-            other.btn.BackgroundColor3 = (other == t) and T.Card or T.Panel
+            local active = other == selected
+            other.page.Visible = active
+            other.marker.Visible = active
+            other.tabLabel.TextColor3 = active and T.Text or T.Dim
+            other.iconLabel.TextColor3 = active and T.Accent or T.Dim
+            other.btn.BackgroundColor3 = active and T.Card or T.Panel
+            other.btn.Size = UDim2.new(1, 0, 0, active and 44 or 42)
+            TweenService:Create(other.btn, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                BackgroundTransparency = active and 0.08 or 1,
+            }):Play()
+            TweenService:Create(other.marker, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Size = UDim2.fromOffset(active and 3 or 1, active and 22 or 0),
+            }):Play()
+            TweenService:Create(other.iconBadge, TweenInfo.new(0.22, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                BackgroundColor3 = active and Color3.fromRGB(24, 48, 53) or T.Card,
+            }):Play()
+        end
+        selected.page.CanvasPosition = Vector2.zero
+        selected.page.ScrollBarImageTransparency = 1
+        TweenService:Create(selected.page, TweenInfo.new(0.24, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+            ScrollBarImageTransparency = 0.25,
+        }):Play()
+    end
+
+    btn.MouseEnter:Connect(function()
+        if not page.Visible then
+            TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundTransparency = 0.35 }):Play()
         end
     end)
+    btn.MouseLeave:Connect(function()
+        if not page.Visible then
+            TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundTransparency = 1 }):Play()
+        end
+    end)
+    btn.MouseButton1Click:Connect(function() selectTab(t) end)
 
     if #self.tabs == 1 then
-        page.Visible = true
-        btn.TextColor3 = T.Text
-        btn.BackgroundColor3 = T.Card
+        selectTab(t)
     end
 
     return t
@@ -463,37 +1129,55 @@ function Tab:Section(title)
     self.secCount = self.secCount + 1
 
     local holder = mk("Frame", {
+        Name = "Section_" .. tostring(self.secCount),
         Size = UDim2.new(1, 0, 0, 30),
-        BackgroundTransparency = 1,
+        BackgroundColor3 = T.Panel,
+        BackgroundTransparency = 0.08,
+        BorderSizePixel = 0,
         LayoutOrder = self.secCount,
         AutomaticSize = Enum.AutomaticSize.Y,
     }, self.page)
+    round(holder, 12)
+    stroke(holder, T.Line, 1, 0.5)
 
-    mk("TextLabel", {
+    local head = mk("Frame", {
+        Name = "SectionHeader",
+        Size = UDim2.new(1, 0, 0, 35),
         BackgroundTransparency = 1,
-        Size = UDim2.new(1, 0, 0, 16),
-        Font = Enum.Font.GothamBold,
-        TextSize = 12,
-        TextColor3 = T.Accent,
-        TextXAlignment = Enum.TextXAlignment.Left,
-        Text = title,
     }, holder)
-
-    mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 1),
-        Position = UDim2.new(0, 0, 1, -8),
-        BackgroundColor3 = T.Line,
-        BackgroundTransparency = 0.4,
+    local accentBar = mk("Frame", {
+        Size = UDim2.fromOffset(3, 16),
+        Position = UDim2.fromOffset(12, 9),
+        BackgroundColor3 = T.Accent,
         BorderSizePixel = 0,
-    }, holder)
+    }, head)
+    round(accentBar, 2)
+    mk("TextLabel", {
+        Name = "SectionTitle",
+        BackgroundTransparency = 1,
+        Position = UDim2.fromOffset(22, 0),
+        Size = UDim2.new(1, -34, 1, 0),
+        Font = Enum.Font.GothamBold,
+        TextSize = 11,
+        TextColor3 = T.Text,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        Text = string.upper(title),
+    }, head)
 
     local list = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 0),
-        Position = UDim2.fromOffset(0, 32),
+        Name = "Rows",
+        Size = UDim2.new(1, -20, 0, 0),
+        Position = UDim2.fromOffset(10, 39),
         BackgroundTransparency = 1,
         AutomaticSize = Enum.AutomaticSize.Y,
     }, holder)
-    mk("UIListLayout", { Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder }, list)
+    mk("UIListLayout", {
+        Padding = UDim.new(0, 6),
+        SortOrder = Enum.SortOrder.LayoutOrder,
+    }, list)
+    mk("UIPadding", {
+        PaddingBottom = UDim.new(0, 10),
+    }, list)
 
     s.list = list
     return s
@@ -505,88 +1189,157 @@ function Section:_next()
 end
 
 function Section:Label(text)
-    return mk("TextLabel", {
-        Size = UDim2.new(1, 0, 0, 20),
-        BackgroundTransparency = 1,
+    local label = mk("TextLabel", {
+        Name = "InfoLabel",
+        Size = UDim2.new(1, 0, 0, 26),
+        BackgroundColor3 = T.Row,
+        BorderSizePixel = 0,
         Font = Enum.Font.Gotham,
-        TextSize = 12,
+        TextSize = 10,
         TextColor3 = T.Dim,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Center,
         TextWrapped = true,
+        AutomaticSize = Enum.AutomaticSize.Y,
         Text = text,
         LayoutOrder = self:_next(),
     }, self.list)
+    round(label, 8)
+    mk("UIPadding", {
+        PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10),
+        PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5),
+    }, label)
+    return label
 end
 
 function Section:Toggle(opt)
     local row = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 30),
-        BackgroundColor3 = T.Card,
+        Name = "ToggleRow",
+        Active = true,
+        Size = UDim2.new(1, 0, 0, 36),
+        BackgroundColor3 = T.Row,
         BorderSizePixel = 0,
         LayoutOrder = self:_next(),
+        ZIndex = 4,
     }, self.list)
-    round(row, 6)
+    round(row, 9)
+    stroke(row, T.Line, 1, 0.72)
 
     mk("TextLabel", {
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(10, 0),
-        Size = UDim2.new(1, -70, 1, 0),
+        Position = UDim2.fromOffset(12, 0),
+        Size = UDim2.new(1, -160, 1, 0),
+        ZIndex = 5,
         Font = Enum.Font.GothamMedium,
-        TextSize = 12,
+        TextSize = 10,
         TextColor3 = T.Text,
         TextXAlignment = Enum.TextXAlignment.Left,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         Text = opt.Text or "Toggle",
     }, row)
 
     local dot = mk("TextButton", {
-        Size = UDim2.fromOffset(38, 20),
-        Position = UDim2.new(1, -48, 0, 5),
-        BackgroundColor3 = Color3.fromRGB(52, 56, 66),
+        Name = "Switch",
+        Size = UDim2.fromOffset(38, 21),
+        Position = UDim2.new(1, -50, 0.5, -10),
+        BackgroundColor3 = Color3.fromRGB(45, 57, 71),
         BorderSizePixel = 0,
         AutoButtonColor = false,
         Text = "",
+        ZIndex = 6,
     }, row)
-    round(dot, 10)
+    round(dot, 11)
 
     local knob = mk("Frame", {
-        Size = UDim2.fromOffset(16, 16),
-        Position = UDim2.fromOffset(2, 2),
-        BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+        Size = UDim2.fromOffset(15, 15),
+        Position = UDim2.fromOffset(3, 3),
+        BackgroundColor3 = T.Text,
         BorderSizePixel = 0,
+        ZIndex = 7,
     }, dot)
     round(knob, 8)
 
     local state = opt.Default == true
+    local hub = self.tab.hub
     local function render()
-        TweenService:Create(dot, TweenInfo.new(0.14), {
-            BackgroundColor3 = state and T.Accent or Color3.fromRGB(52, 56, 66),
+        local targetColor = state and T.Accent or Color3.fromRGB(45, 57, 71)
+        local knobX = state and 20 or 3
+        TweenService:Create(dot, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            BackgroundColor3 = targetColor,
         }):Play()
-        TweenService:Create(knob, TweenInfo.new(0.14), {
-            Position = state and UDim2.fromOffset(20, 2) or UDim2.fromOffset(2, 2),
+        TweenService:Create(knob, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+            Position = UDim2.fromOffset(knobX, 3),
+            BackgroundColor3 = state and T.Bg or T.Dim,
+        }):Play()
+        TweenService:Create(row, TweenInfo.new(0.16), {
+            BackgroundColor3 = state and Color3.fromRGB(19, 37, 43) or T.Row,
         }):Play()
     end
     render()
 
+    local bindEntry
+    local bindButton = mk("TextButton", {
+        Name = "BindButton",
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -96, 0.5, 0),
+        Size = UDim2.fromOffset(48, 22),
+        BackgroundColor3 = Color3.fromRGB(25, 36, 49),
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamBold,
+        TextSize = 8,
+        TextColor3 = T.Dim,
+        Text = "NONE",
+        ZIndex = 6,
+    }, row)
+    round(bindButton, 7)
+
     local ctl = {}
     local function set(v, silent)
-        state = not not v
+        v = not not v
+        if state == v then
+            render()
+            return
+        end
+        state = v
         render()
         if opt.Callback and not silent then
             local ok, err = pcall(opt.Callback, state)
             if not ok then warn("[Hub] toggle " .. tostring(opt.Text) .. ": " .. tostring(err)) end
         end
+        if not silent then
+            hub:Notify((state and "已开启 · " or "已关闭 · ") .. (opt.Text or "功能"), 2.4, state)
+        end
+        hub:UpdateActive()
     end
 
     ctl.Set = function(v) set(v) end
     ctl.Get = function() return state end
     ctl.Name = opt.Text
 
+    dot.Position = UDim2.new(1, -50, 0.5, -10)
     dot.MouseButton1Click:Connect(function() set(not state) end)
     row.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then set(not state) end
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        and not pointOver(bindButton, UIS:GetMouseLocation()) then
+            set(not state)
+        end
+    end)
+    bindEntry = regSwitch(ctl, opt.Text or "toggle")
+    bindEntry.keyButton = bindButton
+    bindEntry.keyLabel = bindButton
+    bindButton.MouseButton1Click:Connect(function() hub:StartKeyBind(bindEntry) end)
+    row.MouseEnter:Connect(function()
+        if not state then
+            TweenService:Create(row, TweenInfo.new(0.12), { BackgroundColor3 = T.Card }):Play()
+        end
+    end)
+    row.MouseLeave:Connect(function()
+        if not state then
+            TweenService:Create(row, TweenInfo.new(0.12), { BackgroundColor3 = T.Row }):Play()
+        end
     end)
 
-    regSwitch(ctl, opt.Text or "toggle")
     return ctl
 end
 
@@ -596,50 +1349,81 @@ function Section:Slider(opt)
     local val = math.clamp(opt.Default or min, min, max)
 
     local row = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 46),
-        BackgroundColor3 = T.Card,
+        Name = "SliderRow",
+        Active = true,
+        Size = UDim2.new(1, 0, 0, 54),
+        BackgroundColor3 = T.Row,
         BorderSizePixel = 0,
         LayoutOrder = self:_next(),
     }, self.list)
-    round(row, 6)
+    round(row, 9)
+    stroke(row, T.Line, 1, 0.72)
 
     mk("TextLabel", {
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(10, 4),
-        Size = UDim2.new(1, -70, 0, 16),
+        Position = UDim2.fromOffset(12, 5),
+        Size = UDim2.new(1, -92, 0, 17),
         Font = Enum.Font.GothamMedium,
-        TextSize = 12,
+        TextSize = 10,
         TextColor3 = T.Text,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = opt.Text or "Slider",
     }, row)
 
+    local valuePill = mk("Frame", {
+        Name = "ValuePill",
+        AnchorPoint = Vector2.new(1, 0),
+        Position = UDim2.new(1, -9, 0, 5),
+        Size = UDim2.fromOffset(72, 19),
+        BackgroundColor3 = Color3.fromRGB(24, 45, 51),
+        BorderSizePixel = 0,
+    }, row)
+    round(valuePill, 7)
     local valueLabel = mk("TextLabel", {
         BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(1, 0),
-        Position = UDim2.new(1, -10, 0, 4),
-        Size = UDim2.fromOffset(70, 16),
+        Size = UDim2.fromScale(1, 1),
         Font = Enum.Font.GothamBold,
-        TextSize = 12,
+        TextSize = 10,
         TextColor3 = T.Accent,
         TextXAlignment = Enum.TextXAlignment.Right,
         Text = tostring(val),
     }, row)
 
-    local track = mk("Frame", {
-        Position = UDim2.fromOffset(10, 28),
-        Size = UDim2.new(1, -20, 0, 8),
-        BackgroundColor3 = Color3.fromRGB(46, 50, 60),
+    local track = mk("TextButton", {
+        Name = "Track",
+        Position = UDim2.fromOffset(12, 34),
+        Size = UDim2.new(1, -24, 0, 7),
+        BackgroundColor3 = Color3.fromRGB(39, 51, 66),
         BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Text = "",
     }, row)
     round(track, 4)
 
     local fill = mk("Frame", {
+        Name = "Fill",
         Size = UDim2.new((val - min) / (max - min), 0, 1, 0),
         BackgroundColor3 = T.Accent,
         BorderSizePixel = 0,
+        ZIndex = 2,
     }, track)
     round(fill, 4)
+    mk("UIGradient", {
+        Color = ColorSequence.new(T.Accent, T.Accent2),
+        Rotation = 0,
+    }, fill)
+
+    local thumb = mk("Frame", {
+        Name = "Thumb",
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.new((val - min) / (max - min), 0, 0.5, 0),
+        Size = UDim2.fromOffset(13, 13),
+        BackgroundColor3 = T.Text,
+        BorderSizePixel = 0,
+        ZIndex = 3,
+    }, track)
+    round(thumb, 7)
+    stroke(thumb, T.Accent, 1, 0.15)
 
     local function quantize(x)
         if opt.Round then
@@ -654,7 +1438,9 @@ function Section:Slider(opt)
     local function apply(alpha, silent)
         alpha = math.clamp(alpha, 0, 1)
         val = quantize(min + (max - min) * alpha)
-        fill.Size = UDim2.new((val - min) / (max - min), 0, 1, 0)
+        local ratio = (val - min) / (max - min)
+        fill.Size = UDim2.new(ratio, 0, 1, 0)
+        thumb.Position = UDim2.new(ratio, 0, 0.5, 0)
         valueLabel.Text = opt.Format and opt.Format(val) or tostring(val)
         if opt.Callback and not silent then
             local ok, err = pcall(opt.Callback, val)
@@ -663,18 +1449,23 @@ function Section:Slider(opt)
     end
 
     local dragging = false
+    local function setFromScreenX(x)
+        local left = track.AbsolutePosition.X
+        local width = math.max(1, track.AbsoluteSize.X)
+        apply((x - left) / width)
+    end
     track.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
         or input.UserInputType == Enum.UserInputType.Touch then
             dragging = true
-            apply((input.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X))
+            setFromScreenX(input.Position.X)
         end
     end)
     UIS.InputChanged:Connect(function(input)
         if not dragging then return end
         if input.UserInputType ~= Enum.UserInputType.MouseMovement
         and input.UserInputType ~= Enum.UserInputType.Touch then return end
-        apply((input.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X))
+        setFromScreenX(input.Position.X)
     end)
     UIS.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -695,31 +1486,60 @@ end
 
 function Section:Button(opt)
     local btn = mk("TextButton", {
-        Size = UDim2.new(1, 0, 0, 30),
-        BackgroundColor3 = T.Card,
+        Name = "ActionButton",
+        Size = UDim2.new(1, 0, 0, 36),
+        BackgroundColor3 = Color3.fromRGB(24, 45, 51),
         BorderSizePixel = 0,
         AutoButtonColor = false,
-        Font = Enum.Font.GothamMedium,
-        TextSize = 12,
-        TextColor3 = T.Text,
-        Text = opt.Text or "Button",
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = T.Accent,
+        Text = "›   " .. (opt.Text or "Button"),
+        TextXAlignment = Enum.TextXAlignment.Left,
         LayoutOrder = self:_next(),
     }, self.list)
-    round(btn, 6)
-    stroke(btn, T.Line, 1, 0.5)
+    round(btn, 9)
+    stroke(btn, Color3.fromRGB(52, 100, 96), 1, 0.38)
+    mk("UIPadding", { PaddingLeft = UDim.new(0, 12), PaddingRight = UDim.new(0, 10) }, btn)
 
     btn.MouseEnter:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(40, 44, 54) }):Play()
+        TweenService:Create(btn, TweenInfo.new(0.12), {
+            BackgroundColor3 = Color3.fromRGB(29, 61, 65),
+        }):Play()
     end)
     btn.MouseLeave:Connect(function()
-        TweenService:Create(btn, TweenInfo.new(0.12), { BackgroundColor3 = T.Card }):Play()
+        TweenService:Create(btn, TweenInfo.new(0.12), {
+            BackgroundColor3 = Color3.fromRGB(24, 45, 51),
+        }):Play()
     end)
-    btn.MouseButton1Click:Connect(function()
+    local hub = self.tab.hub
+    local actionEntry = regAction(opt.Text or "操作", function()
         if opt.Callback then
             local ok, err = pcall(opt.Callback)
             if not ok then warn("[Hub] button " .. tostring(opt.Text) .. ": " .. tostring(err)) end
         end
     end)
+    btn.ZIndex = btn.ZIndex + 1
+    local bindButton = mk("TextButton", {
+        Name = "BindButton",
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -8, 0.5, 0),
+        Size = UDim2.fromOffset(48, 22),
+        BackgroundColor3 = Color3.fromRGB(20, 42, 47),
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Font = Enum.Font.GothamBold,
+        TextSize = 8,
+        TextColor3 = T.Accent,
+        Text = "NONE",
+        ZIndex = 3,
+    }, btn)
+    round(bindButton, 7)
+    btn.Text = "›   " .. (opt.Text or "Button")
+    btn.Size = UDim2.new(1, 0, 0, 36)
+    bindButton.MouseButton1Click:Connect(function() hub:StartKeyBind(actionEntry) end)
+    actionEntry.keyLabel = bindButton
+    actionEntry.keyButton = bindButton
     return btn
 end
 
@@ -730,35 +1550,57 @@ function Section:Dropdown(opt)
     for i, v in ipairs(values) do if v == current then idx = i end end
 
     local row = mk("Frame", {
-        Size = UDim2.new(1, 0, 0, 30),
-        BackgroundColor3 = T.Card,
+        Name = "DropdownRow",
+        Size = UDim2.new(1, 0, 0, 36),
+        BackgroundColor3 = T.Row,
         BorderSizePixel = 0,
         LayoutOrder = self:_next(),
     }, self.list)
-    round(row, 6)
+    round(row, 9)
+    stroke(row, T.Line, 1, 0.72)
 
     mk("TextLabel", {
         BackgroundTransparency = 1,
-        Position = UDim2.fromOffset(10, 0),
-        Size = UDim2.new(0.5, -10, 1, 0),
+        Position = UDim2.fromOffset(12, 0),
+        Size = UDim2.new(0.5, -12, 1, 0),
         Font = Enum.Font.GothamMedium,
-        TextSize = 12,
+        TextSize = 10,
         TextColor3 = T.Text,
         TextXAlignment = Enum.TextXAlignment.Left,
         Text = opt.Text or "Select",
     }, row)
 
+    local valueChip = mk("Frame", {
+        Name = "ValueChip",
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -8, 0.5, 0),
+        Size = UDim2.new(0.5, -8, 0, 24),
+        BackgroundColor3 = Color3.fromRGB(25, 43, 54),
+        BorderSizePixel = 0,
+    }, row)
+    round(valueChip, 7)
     local valueLabel = mk("TextLabel", {
         BackgroundTransparency = 1,
-        AnchorPoint = Vector2.new(1, 0),
-        Position = UDim2.new(1, -10, 0, 0),
-        Size = UDim2.new(0.5, -10, 1, 0),
-        Font = Enum.Font.Gotham,
-        TextSize = 12,
+        Position = UDim2.fromOffset(8, 0),
+        Size = UDim2.new(1, -22, 1, 0),
+        Font = Enum.Font.GothamSemibold,
+        TextSize = 9,
         TextColor3 = T.Accent,
         TextXAlignment = Enum.TextXAlignment.Right,
+        TextTruncate = Enum.TextTruncate.AtEnd,
         Text = tostring(current),
-    }, row)
+    }, valueChip)
+    mk("TextLabel", {
+        BackgroundTransparency = 1,
+        AnchorPoint = Vector2.new(1, 0.5),
+        Position = UDim2.new(1, -5, 0.5, 0),
+        Size = UDim2.fromOffset(12, 16),
+        Font = Enum.Font.GothamBold,
+        TextSize = 10,
+        TextColor3 = T.Dim,
+        Text = "⌄",
+        ZIndex = 2,
+    }, valueChip)
 
     local ctl = {}
     ctl.Get = function() return current end
@@ -2227,7 +3069,7 @@ end)
 local tabInfo = hub:Tab("信息", "ℹ")
 local secAbout = tabInfo:Section("关于")
 secAbout:Label("版本 v" .. VERSION .. "  —  六个模板合并、零远程依赖")
-secAbout:Label("F1 显示/隐藏   F2 一键关闭全部功能   F3 保存配置")
+secAbout:Label("F4 面板开关   F2 一键关闭全部功能   F3 保存配置   每个开关可单独绑键")
 secAbout:Label("卸载：getgenv().__Hub:Destroy()（会还原 hook 与约束）")
 
 local secCfg = tabInfo:Section("配置")
@@ -2265,15 +3107,34 @@ secCfg:Button({
 -- ══════════════════════════════════════════════════════════════════════
 addConn(UIS.InputBegan:Connect(function(input, gp)
     if gp then return end
-    if input.KeyCode == Enum.KeyCode.F1 then
-        hub.gui.Enabled = not hub.gui.Enabled
+    if hub._bindingEntry then
+        hub:BindKey(input.KeyCode)
+        return
+    end
+    if input.KeyCode == Enum.KeyCode.F4 then
+        hub:SetOpen()
+        return
     elseif input.KeyCode == Enum.KeyCode.F2 then
         for _, s in ipairs(Switches) do
             pcall(function() s.ctl.Set(false) end)
         end
-        hub:Notify("F2：全部功能已关闭", 2)
+        hub:Notify("F2：全部功能已关闭", 2.2, false)
+        return
     elseif input.KeyCode == Enum.KeyCode.F3 then
         saveCfg()
+        return
+    end
+
+    for _, entry in ipairs(Bindings) do
+        if entry.keyCode == input.KeyCode then
+            if entry.kind == "toggle" and entry.ctl then
+                entry.ctl.Set(not entry.ctl.Get())
+            elseif entry.kind == "action" and entry.action then
+                entry.action()
+                hub:Notify("已执行 · " .. entry.name, 2.0, true)
+            end
+            return
+        end
     end
 end))
 
@@ -2312,12 +3173,19 @@ function Hub:Destroy()
     Tunnel.on = false
 
     -- 6. 销毁窗口
+    if self.shineTween then pcall(function() self.shineTween:Cancel() end) end
+    if self.blur then self.blur:Destroy() end
     if self.gui then self.gui:Destroy() end
+    if self.overlayGui then self.overlayGui:Destroy() end
+    if self.shadow then self.shadow:Destroy() end
     if getgenv().__Hub == self then getgenv().__Hub = nil end
     if getgenv().__HubAim == Aim then getgenv().__HubAim = nil end
+    if getgenv().__HubCfg == RT then getgenv().__HubCfg = nil end
 
     print("[Hub-All] unloaded")
 end
 
-hub:Notify("加载完成 v" .. VERSION .. "  —  F1 显隐 / F2 全关", 4)
+hub:UpdateActive()
+hub:SetOpen(true)
+hub:Notify("Liquid Glass · v" .. VERSION .. " 已就绪 · F4 显隐", 3.4, true)
 print("[Hub-All] loaded v" .. VERSION .. "  zero-dependency, 6 modules merged")

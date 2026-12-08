@@ -18,20 +18,29 @@ loadstring(game:HttpGet("https://is.gd/mb8bqA", true))()
 
 多源自动 fallback 的加载器：`dist/loader.luau`，直接执行即可，会依次尝试并报出每个源失败的原因。
 
-## 快捷键
+## UI 与快捷键
+
+v2.1 是 Liquid Glass 风格：磨砂半透明面板、渐变高光、弹性入场、切页淡入、Toast 提示和常驻运行状态 Dock。
 
 | 键 | 作用 |
 |---|---|
-| `F1` | 显示 / 隐藏窗口 |
+| `F4` | 显示 / 隐藏主面板（带缩放 + 位移动画） |
 | `F2` | 一键关闭全部功能（窗口保留） |
 | `F3` | 保存配置到 `HubAll.json` |
+| 每个功能行右侧 `NONE` | 点击后按任意键，为该功能独立绑定快捷键；`Esc/Backspace` 清除 |
+
+开启功能会同时出现：
+
+- 玻璃 Toast：`FEATURE ENABLED / DISABLED`；
+- 主面板外的 `RUNNING NOW` 常驻 Dock，只列出当前已启用功能；
+- 快捷键冲突自动从旧功能移除并提示。
 
 卸载：`getgenv().__Hub:Destroy()` —— 关功能、断连接、还原 hook 与约束。
 
 ## 目录
 
 ```
-dist/Hub-All.luau      成品（2254 行 / 77 KB）
+dist/Hub-All.luau      成品（UI Refresh）
 dist/loader.luau       多源加载器
 template/              六个原始模板（合并前的碎片）
 docs/Hub-All-使用说明.md   功能表、接口、修复记录
