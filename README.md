@@ -19,7 +19,7 @@ loadstring(game:HttpGet("https://is.gd/1rsoL0", true))()
 jsDelivr 镜像（国内更快）。注意 `@main` 有最长 12 小时缓存，要拿最新版请用 commit 号钉住：
 
 ```lua
-loadstring(game:HttpGet("https://cdn.jsdelivr.net/gh/MUC260/hub-all@51edf74/dist/Hub-All.luau", true))()
+loadstring(game:HttpGet("https://cdn.jsdelivr.net/gh/MUC260/hub-all@acb0545/dist/Hub-All.luau", true))()
 ```
 
 多源 fallback：`dist/loader.luau`（raw → jsDelivr → 短链，依次尝试）。
