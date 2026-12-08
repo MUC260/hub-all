@@ -1,0 +1,10 @@
+# 第三方源码收集，不入库（体积 5MB+，版权归原作者）
+Scirpt-Source/
+
+# 本地临时
+*.zip
+__pycache__/
+*.pyc
+.vscode/
+.idea/
+Thumbs.db
