@@ -8,11 +8,19 @@
 loadstring(game:HttpGet("https://raw.githubusercontent.com/MUC260/hub-all/main/dist/Hub-All.luau", true))()
 ```
 
+短链（指向 raw）：
+
+```lua
+loadstring(game:HttpGet("https://is.gd/1rsoL0", true))()
+```
+
 jsDelivr 镜像（国内更快，走 CDN 缓存）：
 
 ```lua
 loadstring(game:HttpGet("https://cdn.jsdelivr.net/gh/MUC260/hub-all@main/dist/Hub-All.luau", true))()
 ```
+
+多源 fallback：`dist/loader.luau`（raw → jsDelivr → 短链，依次尝试）。
 
 ## UI 与快捷键
 

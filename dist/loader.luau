@@ -5,22 +5,21 @@
 
       1) 直接执行本文件
       2) 粘这一行：
-         loadstring(game:HttpGet("https://is.gd/mb8bqA", true))()
+         loadstring(game:HttpGet("https://is.gd/1rsoL0", true))()
 
     行为：
       · 按 SOURCES 顺序尝试，拿到 >4KB 的正文就编译执行
       · 某个源超时 / 404 / 编译失败，自动换下一个
       · 全部失败才 warn，不会静默什么都不做
 
-    换版本：改 dist/Hub-All.luau → 重新上传 → 把新短链插到 SOURCES 第一行。
+    换版本：改 dist/Hub-All.luau → git push → raw / jsDelivr 自动生效。
 ]]
 
 local SOURCES = {
-    "https://is.gd/mb8bqA",                          -- → paste.c-net.org（直链）
-    "https://tinyurl.com/2xrguw8a",                  -- → paste.c-net.org（备用短链）
-    "https://is.gd/rM3M6K",                          -- → dpaste.com（备用源）
-    "https://paste.c-net.org/JerkingBenedict",       -- 原始直链
-    "https://dpaste.com/63Z7FG8F7.txt",              -- 原始直链
+    "https://raw.githubusercontent.com/MUC260/hub-all/main/dist/Hub-All.luau",
+    "https://cdn.jsdelivr.net/gh/MUC260/hub-all@main/dist/Hub-All.luau",
+    "https://is.gd/1rsoL0",
+    "https://tinyurl.com/25aup2jx",
 }
 
 local MIN_BYTES = 4096
