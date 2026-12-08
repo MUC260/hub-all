@@ -1,5 +1,5 @@
 --[[
-    Hub-All.luau  —  零依赖一体化脚本中心  v0.4 (beta) Liquid Glass UI
+    Hub-All.luau  —  零依赖一体化脚本中心  v0.5 (beta) Liquid Glass UI
     ══════════════════════════════════════════════════════════════════════
     由 D:\ds4.1\gh\template\ 下六个模板合并而成（不是简单拼接，是重构）：
 
@@ -57,7 +57,7 @@ local Workspace    = workspace
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
-local VERSION  = "0.4"
+local VERSION  = "0.5"
 local SAVE_FILE = "HubAll.json"
 
 local function cam()
@@ -220,7 +220,10 @@ do
 end
 
 function Hub.new(cfg)
-    local self = setmetatable({ tabs = {}, switches = Switches, _open = false, _animToken = 0 }, Hub)
+    local self = setmetatable({
+        tabs = {}, switches = Switches, _open = false, _animToken = 0,
+        settings = { dock = true, toast = true, forceMouse = true, dockMax = 8, dockWidth = 224 },
+    }, Hub)
     cfg = cfg or {}
     local title    = cfg.Title    or CFG.Title
     local subtitle = cfg.Subtitle or CFG.Subtitle
@@ -281,6 +284,35 @@ function Hub.new(cfg)
     local winScale = mk("UIScale", { Scale = 1 }, win)
     round(win, 16)
     stroke(win, T.Line, 1, 0.18)
+
+    -- 右下角缩放把手：拖拽改窗口尺寸
+    local grip = mk("TextButton", {
+        Name = "ResizeGrip",
+        AnchorPoint = Vector2.new(1, 1),
+        Position = UDim2.new(1, -4, 1, -4),
+        Size = UDim2.fromOffset(20, 20),
+        BackgroundTransparency = 1,
+        BorderSizePixel = 0,
+        AutoButtonColor = false,
+        Text = "",
+        ZIndex = 20,
+    }, win)
+    local gripMark = mk("Frame", {
+        Size = UDim2.fromOffset(10, 10),
+        Position = UDim2.fromOffset(8, 8),
+        BackgroundTransparency = 1,
+        ZIndex = 21,
+    }, grip)
+    for _, off in ipairs({ { 0, 0 }, { 4, 0 }, { 0, 4 }, { 8, 0 }, { 0, 8 }, { 4, 4 } }) do
+        mk("Frame", {
+            Size = UDim2.fromOffset(2, 2),
+            Position = UDim2.fromOffset(off[1], off[2]),
+            BackgroundColor3 = T.Dim,
+            BackgroundTransparency = 0.35,
+            BorderSizePixel = 0,
+            ZIndex = 22,
+        }, gripMark)
+    end
 
     -- 标题栏：品牌块 + 标题 + 状态胶囊
     local bar = mk("Frame", {
@@ -539,6 +571,44 @@ function Hub.new(cfg)
         end
     end)
 
+    -- 缩放：拖右下角把手改 Size，带上下限
+    local resizing, resizeStart, sizeStart = false, nil, nil
+    local MIN_W, MIN_H, MAX_W, MAX_H = 460, 340, 1400, 1000
+
+    local function applySize(w, h)
+        w = math.clamp(w, MIN_W, MAX_W)
+        h = math.clamp(h, MIN_H, MAX_H)
+        win.Size = UDim2.fromOffset(w, h)
+        shadow.Size = UDim2.fromOffset(w, h)
+        self.size = Vector2.new(w, h)
+    end
+
+    grip.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            resizing = true
+            resizeStart = UIS:GetMouseLocation()
+            sizeStart = Vector2.new(win.Size.X.Offset, win.Size.Y.Offset)
+        end
+    end)
+    UIS.InputChanged:Connect(function(input)
+        if not resizing then return end
+        if input.UserInputType ~= Enum.UserInputType.MouseMovement
+        and input.UserInputType ~= Enum.UserInputType.Touch then return end
+        local d = UIS:GetMouseLocation() - resizeStart
+        applySize(sizeStart.X + d.X, sizeStart.Y + d.Y)
+    end)
+    UIS.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            resizing = false
+        end
+    end)
+
+    self.applySize = applySize
+    self.MIN_SIZE = Vector2.new(MIN_W, MIN_H)
+    self.MAX_SIZE = Vector2.new(MAX_W, MAX_H)
+
     -- Toast 栈：动画提示永远独立于主面板的显隐状态。
     local notes = mk("Frame", {
         Name = "Notes",
@@ -668,6 +738,7 @@ function Hub.new(cfg)
 end
 
 function Hub:Notify(text, dur, enabled)
+    if self.settings and self.settings.toast == false then return end
     local positive = enabled ~= false
     if positive and self._positiveToast then
         pcall(task.cancel, self._positiveToast)
@@ -781,8 +852,20 @@ function Hub:UpdateActive()
         end
     end
 
-    self.activeCount.Text = string.format("ACTIVE  %02d", #active)
-    self.activeEmpty.Visible = #active == 0
+    local total = #active
+    local limit = (self.settings and self.settings.dockMax) or 8
+    while #active > limit do table.remove(active) end
+
+    self.activeCount.Text = string.format("ACTIVE  %02d", total)
+    self.activeEmpty.Visible = total == 0
+
+    -- Dock 显示开关：关掉就整块隐藏，但计数仍然维护
+    if self.settings and self.settings.dock == false then
+        self.activeDockVisible = false
+        self.ActiveDock.Visible = false
+        return
+    end
+
     if #active > 0 and not self.activeDockVisible then
         self.activeDockVisible = true
         self.ActiveDock.Visible = true
@@ -833,14 +916,43 @@ function Hub:UpdateActive()
         mk("TextLabel", {
             BackgroundTransparency = 1,
             AnchorPoint = Vector2.new(1, 0.5),
-            Position = UDim2.new(1, -8, 0.5, 0),
-            Size = UDim2.fromOffset(48, 20),
+            Position = UDim2.new(1, -30, 0.5, 0),
+            Size = UDim2.fromOffset(44, 20),
             Font = Enum.Font.GothamBold,
             TextSize = 8,
             TextColor3 = T.Accent,
             TextXAlignment = Enum.TextXAlignment.Right,
             Text = entry.keyCode and prettyKey(entry.keyCode) or "ON",
         }, item)
+
+        -- 点 ✕ 直接关掉这个功能
+        local off = mk("TextButton", {
+            Name = "DockOff",
+            AnchorPoint = Vector2.new(1, 0.5),
+            Position = UDim2.new(1, -6, 0.5, 0),
+            Size = UDim2.fromOffset(20, 20),
+            BackgroundColor3 = Color3.fromRGB(40, 28, 38),
+            BorderSizePixel = 0,
+            AutoButtonColor = false,
+            Font = Enum.Font.GothamBold,
+            TextSize = 11,
+            TextColor3 = Color3.fromRGB(255, 157, 173),
+            Text = "×",
+        }, item)
+        round(off, 6)
+        off.MouseEnter:Connect(function()
+            TweenService:Create(off, TweenInfo.new(0.12), {
+                BackgroundColor3 = Color3.fromRGB(78, 38, 52),
+            }):Play()
+        end)
+        off.MouseLeave:Connect(function()
+            TweenService:Create(off, TweenInfo.new(0.12), {
+                BackgroundColor3 = Color3.fromRGB(40, 28, 38),
+            }):Play()
+        end)
+        off.MouseButton1Click:Connect(function()
+            pcall(function() entry.ctl.Set(false) end)
+        end)
     end
 end
 
@@ -859,7 +971,26 @@ function Hub:SetOpen(open)
     if self._open then
         self.gui.Enabled = true
         self.overlayGui.Enabled = true
-        self.overlayGui.Enabled = true
+
+        -- 强制鼠标可用：面板一打开就把光标放出来、解除锁定
+        if self.settings and self.settings.forceMouse ~= false then
+            if not self._mouseSaved then
+                self._mouseSaved = {
+                    icon = UIS.MouseIconEnabled,
+                    behavior = UIS.MouseBehavior,
+                }
+            end
+            pcall(function() UIS.MouseIconEnabled = true end)
+            pcall(function() UIS.MouseBehavior = Enum.MouseBehavior.Default end)
+            pcall(function() UIS.ModalEnabled = false end)
+            pcall(function()
+                if LP.CameraMode == Enum.CameraMode.LockFirstPerson then
+                    LP.CameraMode = Enum.CameraMode.Classic
+                    self._restoreFpCam = true
+                end
+            end)
+        end
+
         self.win.Visible = true
         self.win.BackgroundTransparency = 0.12
         self.win.Position = self._restPosition + UDim2.fromOffset(0, 14)
@@ -924,6 +1055,16 @@ function Hub:SetOpen(open)
                 self.gui.Enabled = false
                 self.win.Visible = false
                 if self.shadow then self.shadow.Visible = false end
+                -- 收起面板后把鼠标状态还回去
+                if self._mouseSaved then
+                    pcall(function() UIS.MouseIconEnabled = self._mouseSaved.icon end)
+                    pcall(function() UIS.MouseBehavior = self._mouseSaved.behavior end)
+                    self._mouseSaved = nil
+                end
+                if self._restoreFpCam then
+                    pcall(function() LP.CameraMode = Enum.CameraMode.LockFirstPerson end)
+                    self._restoreFpCam = nil
+                end
             end
         end)
     end
@@ -4723,11 +4864,18 @@ secTp:Button({
     Callback = function() F.Vertical(-50) end,
 })
 
+local wallTpDistance = 30
+
+secTp:Slider({
+    Text = "穿墙传送距离（studs）", Min = 5, Max = 300, Default = 30,
+    Callback = function(v) wallTpDistance = v end,
+})
+
 secTp:Button({
-    Text = "穿墙传送（沿视角 30 studs）",
+    Text = "穿墙传送（沿视角）",
     Callback = function()
-        if F.WallTp(30) then
-            hub:Notify("已穿墙", 1.6, true)
+        if F.WallTp(wallTpDistance) then
+            hub:Notify(string.format("已穿墙 %d studs", wallTpDistance), 1.8, true)
         else
             hub:Notify("没有角色或视角无效", 2, false)
         end
@@ -5391,6 +5539,79 @@ secAbout:Button({
     Callback = function() gameListGui.Enabled = true end,
 })
 secAbout:Label("卸载：getgenv().__Hub:Destroy()（会还原 hook 与约束）")
+
+local secUi = tabInfo:Section("界面")
+
+secUi:Slider({
+    Text = "窗口宽度", Min = 460, Max = 1400, Default = math.floor(hub.win.Size.X.Offset),
+    Callback = function(v)
+        hub.applySize(v, hub.win.Size.Y.Offset)
+    end,
+})
+
+secUi:Slider({
+    Text = "窗口高度", Min = 340, Max = 1000, Default = math.floor(hub.win.Size.Y.Offset),
+    Callback = function(v)
+        hub.applySize(hub.win.Size.X.Offset, v)
+    end,
+})
+
+secUi:Slider({
+    Text = "界面缩放（UIScale）", Min = 0.7, Max = 1.4, Default = 1, Round = 0.05,
+    Callback = function(v)
+        if hub.winScale then hub.winScale.Scale = v end
+    end,
+})
+
+secUi:Toggle({
+    Text = "显示「已开启功能」Dock", Default = true,
+    Callback = function(on)
+        hub.settings.dock = on
+        hub:UpdateActive()
+    end,
+})
+
+secUi:Slider({
+    Text = "Dock 最多显示条数", Min = 1, Max = 20, Default = 8,
+    Callback = function(v)
+        hub.settings.dockMax = v
+        hub:UpdateActive()
+    end,
+})
+
+secUi:Slider({
+    Text = "Dock 宽度", Min = 160, Max = 420, Default = 224,
+    Callback = function(v)
+        hub.settings.dockWidth = v
+        hub.ActiveDock.Size = UDim2.fromOffset(v, hub.ActiveDock.Size.Y.Offset)
+        hub:UpdateActive()
+    end,
+})
+
+secUi:Toggle({
+    Text = "显示功能提示 Toast", Default = true,
+    Callback = function(on)
+        hub.settings.toast = on
+        if on then hub:Notify("提示已开启", 1.8, true) end
+    end,
+})
+
+secUi:Toggle({
+    Text = "打开面板时强制鼠标可用", Default = true,
+    Callback = function(on)
+        hub.settings.forceMouse = on
+    end,
+})
+
+secUi:Button({
+    Text = "重置窗口尺寸 660×480",
+    Callback = function()
+        hub.applySize(660, 480)
+        hub:Notify("窗口尺寸已重置", 1.8, true)
+    end,
+})
+
+secUi:Label("右下角有拖拽把手，也可以直接拖它改大小。Dock 里每条右侧 ✕ 可以单独关掉该功能。")
 
 local secCfg = tabInfo:Section("配置")
 
