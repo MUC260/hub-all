@@ -1,4 +1,4 @@
-# Hub-All.luau 使用说明（beta v0.2 Liquid Glass UI）
+# Hub-All.luau 使用说明（beta v0.3 Liquid Glass UI）
 
 > 成品位置：`D:\ds4.1\gh\dist\Hub-All.luau`（2254 行 / 77 KB / 单文件）
 > 来源：`D:\ds4.1\gh\template\` 六个模板合并重构
@@ -49,54 +49,72 @@ v2.1 面板改成 Liquid Glass 视觉：深色磨砂层、青绿/紫色渐变、
 
 ---
 
-## 三、七个页签
+## 三、八个页签（131 个控件）
+
+### 角色
+
+| 控件 | 范围 | 说明 |
+|---|---|---|
+| 行走速度 WalkSpeed | 16–500 | 直接改属性，重生后恢复该值 |
+| 跳跃力 JumpPower | 50–600 | 同时开 `UseJumpPower` |
+| 疾跑（TranslateBy） | 开关 | 位移式，不进 WalkSpeed |
+| 速度倍率 | 1–10 | 只放大水平速度，保留重力 |
+| 穿墙 Noclip | 开关 | 每 0.1s 重设，关掉还原碰撞 |
+| 无限跳 | 开关 | 挂 `JumpRequest` |
+| 无敌 | 开关 | 10Hz 补血 |
+| 防摔 | 开关 | 下坠速度压到 −55 |
+| 冻结 | 开关 | 锚定 HumanoidRootPart |
+| 防 AFK | 开关 | 处理 Roblox 20 分钟断线 |
+| 体型缩放 + 倍率 | 0.5–3 | 改 Humanoid 的 Body/Head Scale，关掉还原 |
+| 重生 | 按钮 | `Humanoid.Health = 0` |
+| 夜视 / 去雾 | 开关 | 改 Lighting，关掉还原原值 |
 
 ### 游戏（自动检测）
 
-启动时按 `game.PlaceId` 精确匹配，匹配不到再按 `game.Name` 关键词匹配：
+先按 `game.PlaceId` 精确匹配，再按 `game.Name` 关键词，最后落到通用包：
 
-| 游戏 | PlaceId | 专属功能 |
+| 游戏 | 匹配 | 专属功能 |
 |---|---|---|
 | 自然灾害生存 | 189707 | 传送制高点、传送最近玩家、无敌、跑图速度 |
 | 力量传奇 | 3623096087 | 无限跳、飞行、传送、速度 |
 | 忍者传奇 | 3956818381 | 飞行、无敌、速度 |
-| Doors / 恐怖类 | 关键词 `doors` | ESP、速度、门洞导航提示 |
-| MM2 / 对抗类 | 关键词 `mm2` | ESP、自动瞄准、速度 |
+| Doors / 恐怖 | `doors` | ESP、速度 |
+| MM2 / 对抗 | `mm2` | ESP、瞄准、速度 |
+| 亡命速递 | `jailbreak` | 飞行、方框 ESP、传送、速度 |
+| 超市生活一周 | `supermarket` | 无敌、防摔、速度 |
+| 巨剑骑士 / 近战 | `sword` | 命中盒、自动挥砍、速度 |
+| 找到按钮 / 解谜 | `find the button` | 全亮、穿墙、ESP |
+| 速度传奇 / 跑酷 | `speed` | 速度倍率、无限跳、防摔 |
+| 战争大亨 | `tycoon` | 飞行、无敌、速度 |
+| 其他游戏 | 通用包 | ESP、飞行、速度 |
 
-命中后该页显示游戏名与检测依据，下面是专属功能；没命中就显示「未适配」，通用功能照常可用。
-
-「查看支持的游戏列表」打开独立界面：全部条目、PlaceId、标签、说明，当前游戏会高亮标 `当前游戏`，名称命中的标 `名称命中`。这个界面独立于主面板，主面板收起也能看。
-
-### 常用
-
-| 控件 | 范围 | 说明 |
-|---|---|---|
-| 行走速度 WalkSpeed | 16–400 | 直接改属性，重生后自动恢复该值 |
-| 疾跑（TranslateBy） | 开关 | 位移式，不进 WalkSpeed，反作弊看不见 |
-| 速度倍率 | 1–10（0.5 步进） | 只放大水平速度，保留重力 |
-| 穿墙 Noclip | 开关 | 每 0.1s 重设，重生不失效；关掉时还原碰撞 |
-| 无限跳 | 开关 | 挂 `JumpRequest` |
-| 无敌 | 开关 | 循环补血，10Hz |
-| 防 AFK | 开关 | 处理 Roblox 20 分钟无输入断线（不是游戏反作弊） |
-| 夜视 | 开关 | Brightness 2 + 正午 + 全白环境光，关掉还原原值 |
-| 去雾 | 开关 | FogEnd = 1e6，关掉还原 |
+命中哪个只 build 哪个。「查看支持的游戏列表」打开独立窗口（DisplayOrder 102），主面板收起也能看。
 
 ### 移动
 
-- 两种飞行互斥（开一个会自动关掉另一个，UI 同步回滚）
+- 两种飞行互斥（开一个自动关另一个，UI 同步回滚）
   - `BodyVelocity + BodyGyro`：兼容性最好
-  - `AlignPosition`：更顺，能精确悬停
+  - `AlignPosition`：更顺，可精确悬停
 - 飞行中：`WASD` 平移、`空格` 上升、`左 Ctrl` 下降
-- 飞行速度 10–400，改滑条实时生效，不用重开
-- 传送：三个滑条定坐标（X/Z ±2048，Y -512–2048）+ 三个按钮
-  - 传送到坐标 / 传送到鼠标指向地面 / 传送到最近玩家
-- 「分步传送」默认**开**：每步 ≤26 studs、间隔 0.09s，能过大多数位移校验；关掉就是直接写 CFrame
+- 飞行速度 10–500，实时生效
+- 传送：X/Y/Z 滑条（±4096）+ 六个按钮
+  - 坐标 / 鼠标地面 / 最近玩家 / 随机玩家 / 出生点 / 垂直升降 50
+- 「分步传送」默认开：每步 ≤26 studs、0.09s，能过大多数位移校验
 
 ### 视觉
 
-- 玩家轮廓（Highlight，最省性能，穿墙可见）
-- 玩家名字 / 距离 / 血量（BillboardGui，0.2s 刷新）
-- 瞄准 FOV 圆环（挂在同一 ScreenGui 上，跟着 F1 一起显隐）
+| 控件 | 说明 |
+|---|---|
+| 轮廓（Highlight） | 最省性能，穿墙可见 |
+| 名字 / 距离 / 血量 | BillboardGui，0.2s 刷新 |
+| 屏幕方框（Box） | 每帧按 `WorldToViewportPoint` 重算 |
+| 追踪线（Tracer） | 屏幕底部中心 → 目标，Frame 旋转绘制 |
+| 全亮 Fullbright | Brightness 3 + 白环境光 + 关阴影 |
+| 去阴影 | `GlobalShadows = false` |
+| 清除天空盒 | 摘掉 `Sky`，关掉还原 |
+| 清除粒子 | 关掉所有 ParticleEmitter / Smoke / Fire / Sparkles |
+| 锁定第一人称 | `CameraMode = LockFirstPerson` |
+| FOV 圆环 | 跟着瞄准 FOV 变 |
 
 ### 战斗
 
@@ -105,53 +123,42 @@ v2.1 面板改成 Liquid Glass 视觉：深色磨砂层、青绿/紫色渐变、
 | 开启自动瞄准 | 关 | — |
 | 工作模式 | silent | `silent` / `camera` / `mouse` |
 | 瞄准部位 | Head | Head / HumanoidRootPart / UpperTorso / Torso |
-| FOV 半径 | 220 px | 越小越像人 |
-| 最大距离 | 600 studs | — |
+| FOV 半径 | 220 | 20–800 |
+| 最大距离 | 600 | 50–3000 |
 | 提前量 | 0.12 s | 打移动目标 |
 | 柔和度 | 0.25 | 只影响 camera 模式 |
-| 隔墙不锁 | 开 | 射线可见性检查 |
-| 不锁队友 | 开 | Team 对象 + Team/TeamId 属性双判 |
+| 隔墙不锁 / 不锁队友 | 开 | 射线可见 + Team 双判 |
+| 命中盒放大 | 关 | 目标所有 BasePart ×2，关掉还原 |
+| 视角锁定 | 关 | 把相机朝向钉死，配合 silent 用 |
+| 无扩散 | 关 | 把手上工具 Spread/Recoil 类属性压 0 |
+| 自动连点 | 关 | 屏幕中心左键连点，间隔可调 0.01–0.5 |
 
-三种模式的区别：
+三种瞄准模式：
 
-- `silent` —— hook `game.__index`，只在 `self == mouse` 时返回假 `Hit` / `UnitRay` / `Target`。视角不动，最隐蔽。**依赖游戏用 mouse.Hit 决定弹道。**
-- `camera` —— 直接把相机 lerp 到目标。最直观、最兼容，但画面会甩。
-- `mouse` —— `mousemoverel` 把准心滑过去。折中。
+- `silent` —— hook `game.__index`，只在 `self == mouse` 时返回假 `Hit`/`UnitRay`/`Target`。视角不动。
+- `camera` —— 相机 lerp 到目标。最直观，但画面会甩。
+- `mouse` —— `mousemoverel` 滑准心。折中。
 
-游戏用**相机射线**算弹道时（`ScreenPointToRay` / `ViewportPointToRay`），在控制台补一刀：
-```lua
-getgenv().__HubAim.InstallCameraRayHook()
-```
+相机射线弹道：`getgenv().__HubAim.InstallCameraRayHook()`
+服务器弹道：`getgenv().__HubAim.InstallRemoteHook(remote)`
 
-游戏是**服务器算弹道**（你发的是方向向量）时，挂 remote：
-```lua
-getgenv().__HubAim.InstallRemoteHook(game:GetService("ReplicatedStorage").Weapon.Fire)
-```
-它会把该 remote 参数里第一个 `Vector3`（长度 <100 当方向量）或 `CFrame` 换成朝向目标的值。
+### 世界
 
-自定义目标过滤：
-```lua
-getgenv().__HubAim.filter = function(pl)
-    return not pl:GetAttribute("Spectating")   -- 返回 false 就跳过这个人
-end
-```
+- 时间（0–24）、重力（0–500）、亮度（0–5）三个滑条，实时写 Lighting / Workspace
+- 服务器信息：地图名、PlaceId、在线人数、JobId，可刷新
+- 复制 JobId 到剪贴板
 
-executor 没有 `hookmetamethod` 时，`silent` 会自动降到 `camera` 并弹通知，不会卡死。
+### 工具
 
-### 穿透
-
-> 自动撞墙已移除：它靠服务端位移回弹，成功率不稳定、容易原地转圈。要穿墙用「常用 → 穿墙 Noclip」。
-
-**门洞导航**
-- 目标结构里 `Walls` / `Structures` 有 clip 检测，但 `doorway` 中间那块 `CanCollide=false` 的空洞是合法通行
-- 「走到最近门洞并穿过」：先走门洞中心，再沿通道轴多走 8 studs
-- 「只扫描」：不移动，只报门洞名、距离、通道方向
+- 聊天快捷发送（gg / hello），兼容 TextChatService 与旧聊天
+- 玩家列表：刷新 → 下拉选中 → 传送到该玩家
+- 重新加入当前服务器 / 跳转到同游戏其他服务器
+- 一键全关、保存配置
 
 ### 信息
 
-版本、快捷键说明、保存配置、一键关闭全部、卸载提示。
+版本、快捷键、当前游戏与检测依据、打开游戏列表、卸载提示。
 
----
 
 ## 四、合并时修掉的模板缺陷
 
@@ -174,16 +181,21 @@ executor 没有 `hookmetamethod` 时，`silent` 会自动降到 `camera` 并弹�
 
 ```
 0. 服务 / 常量 / RT 运行期配置
-1. 基础工具        mk / round / stroke / notify / parts / rayParams
+1. 基础工具        mk / round / stroke / pointOver / notify / parts / rayParams
 2. UI 层           Hub.new / Hub:Tab / Tab:Section / Toggle / Slider / Button / Dropdown / Label
-3. 功能层 F        SetWalkSpeed / Sprint / SpeedMultiplier / Noclip / InfiniteJump
-                   Fly / FlyAlign / ESP / Teleport / TeleportSmooth / GodMode
-                   NightVision / NoFog / AntiAfk
-4. 战斗层 Aim      FindTarget / installSilent / InstallCameraRayHook / InstallRemoteHook
+                   Hub:Notify / Hub:UpdateActive / Hub:SetOpen / Hub:StartKeyBind / Hub:BindKey
+3. 功能层 F（37）  SetWalkSpeed / SetJumpPower / Sprint / SpeedMultiplier / Noclip / InfiniteJump
+                   Fly / FlyAlign / Teleport / TeleportSmooth / TeleportSpawn / TeleportRandomPlayer
+                   Vertical / GodMode / AntiFall / Freeze / ScaleBody / Respawn / AntiAfk
+                   Fullbright / NoShadow / ClearSky / ClearParticles / FirstPerson
+                   NightVision / NoFog / Hitbox / LockView / NoSpread / AutoClick
+                   SetTime / SetGravity / SetBrightness / Chat / Rejoin / ServerHop / ServerInfo
+4. ESP             espTick（Highlight/名字）+ espScreenTick（方框/追踪线，每帧）
+5. 战斗层 Aim      FindTarget / installSilent / InstallCameraRayHook / InstallRemoteHook
                    Start / Set / Stop / aimStep
-5. 穿透层          Tunnel（撞墙）/ DoorNav（门洞）
-6. 装配            buildUI：六个页签 + FOV 环 + 状态刷新
-7. 快捷键 / Destroy / 收尾
+6. 游戏适配        highestPoint / nearestPlayerPoint / jumpTo / GAMES（9 套）/ detectGame
+7. 装配            8 个页签 + buildGameList + FOV 环 + 状态刷新
+8. 快捷键 / Destroy / 收尾
 ```
 
 **加一个功能**：在 `F` 里写一个返回 `{ Stop = ... }` 的函数，用 `addStop(handle.Stop)` 登记，然后在页签里 `Section:Toggle` 调它。
@@ -216,7 +228,11 @@ luau-analyze D:\ds4.1\gh\dist\Hub-All.luau
 
 - `BodyVelocity` / `BodyGyro` 是旧版约束，新游戏若禁用 legacy body mover，用 `AlignPosition` 那档
 - `silent` 只对「客户端决定弹道」的游戏有效；服务器权威弹道必须用 `InstallRemoteHook`
-- 撞墙穿透是概率事件，不是必过；角度范围开太大容易原地转圈
-- 门洞导航按名字含 `doorway` 找模型，改过名的地图要改 `allDoorways()` 的匹配串
-- `ESP` 名字档每 0.2s 全量刷新，20 人以上房间建议只开轮廓档
+- 命中盒放大改的是客户端看到的部件 Size，服务器权威判定的游戏可能无效
+- 视角锁定会完全冻结相机朝向，只建议配合 silent 瞄准临时开
+- 无扩散依赖工具上有 `Spread` / `Recoil` 类数字属性，没有就什么都不做
+- 自动连点走 `VirtualInputManager`，部分 executor 不支持会静默失败
+- 跳服 `GetPublicServersAsync` 需要 executor 支持 `request`，不支持时退回普通重进
+- 方框 / 追踪线每帧重算，20 人以上房间建议只开轮廓档
+- 游戏档案的关键词匹配可能误命中（比如名字含 `speed` 的地图），属预期
 - 配置存档需要 `writefile`，没有该函数的 executor 会提示不支持，功能不受影响
