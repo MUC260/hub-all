@@ -1,5 +1,5 @@
 --[[
-    Hub-All.luau  —  零依赖一体化脚本中心  v2.1 UI Refresh
+    Hub-All.luau  —  零依赖一体化脚本中心  v2.2 Liquid Glass UI
     ══════════════════════════════════════════════════════════════════════
     由 D:\ds4.1\gh\template\ 下六个模板合并而成（不是简单拼接，是重构）：
 
@@ -57,7 +57,7 @@ local Workspace    = workspace
 local LP = Players.LocalPlayer
 local PG = LP:WaitForChild("PlayerGui")
 
-local VERSION  = "2.1"
+local VERSION  = "2.2"
 local SAVE_FILE = "HubAll.json"
 
 local function cam()
@@ -238,6 +238,7 @@ function Hub.new(cfg)
         Name = "Root",
         Size = UDim2.fromScale(1, 1),
         BackgroundTransparency = 1,
+        ZIndex = 1,
     }, gui)
 
     -- Overlay 是独立层：面板收起时，常驻状态栈与 Toast 仍然可见。
@@ -422,7 +423,7 @@ function Hub.new(cfg)
     close.MouseLeave:Connect(function()
         TweenService:Create(close, TweenInfo.new(0.12), { BackgroundColor3 = Color3.fromRGB(44, 31, 44) }):Play()
     end)
-    close.MouseButton1Click:Connect(function() gui.Enabled = false end)
+    close.MouseButton1Click:Connect(function() self:SetOpen(false) end)
 
     -- 左侧导航
     local side = mk("Frame", {
@@ -494,6 +495,7 @@ function Hub.new(cfg)
 
     self.gui, self.overlayGui, self.win, self.winScale, self.shadow, self.sideList, self.content = gui, overlayGui, win, winScale, shadow, sideList, content
     self._restPosition = win.Position
+    self._restShadowPosition = shadow.Position
 
     -- 拖动（带屏幕边界钳制，防止拖出视口后标题栏找不回来）
     local dragging, dragStart, startAbs = false, nil, nil
@@ -523,6 +525,11 @@ function Hub.new(cfg)
         local nx, ny = clampToViewport(startAbs.X + d.X, startAbs.Y + d.Y)
         win.Position = UDim2.fromOffset(nx, ny)
         shadow.Position = UDim2.fromOffset(nx + 7, ny + 8)
+        self._restPosition = win.Position
+        self._restShadowPosition = shadow.Position
+        self.dockPosition = UDim2.fromOffset(math.max(236, nx - 14), ny + 6)
+        self.dockHiddenPosition = self.dockPosition + UDim2.fromOffset(18, 0)
+        if self.activeDockVisible then self.ActiveDock.Position = self.dockPosition end
     end)
     UIS.InputEnded:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1
@@ -773,7 +780,6 @@ function Hub:UpdateActive()
         end
     end
 
-    self.ActiveDock.Visible = #active > 0
     self.activeCount.Text = string.format("ACTIVE  %02d", #active)
     self.activeEmpty.Visible = #active == 0
     if #active > 0 and not self.activeDockVisible then
@@ -843,6 +849,9 @@ function Hub:SetOpen(open)
     if self._open == open and self._initialized then return end
     self._open = open
     self._initialized = true
+    if not self._open and self._bindingEntry then
+        self:BindKey(Enum.KeyCode.Escape)
+    end
     self._animToken += 1
     local token = self._animToken
 
@@ -854,7 +863,11 @@ function Hub:SetOpen(open)
         self.win.BackgroundTransparency = 0.12
         self.win.Position = self._restPosition + UDim2.fromOffset(0, 14)
         if self.winScale then self.winScale.Scale = 0.965 end
-        if self.shadow then self.shadow.Visible = true; self.shadow.BackgroundTransparency = 1 end
+        if self.shadow then
+            self.shadow.Visible = true
+            self.shadow.BackgroundTransparency = 1
+            self.shadow.Position = self._restShadowPosition or (self._restPosition + UDim2.fromOffset(7, 8))
+        end
         if self.blur then
             TweenService:Create(self.blur, TweenInfo.new(0.36, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), { Size = 8 }):Play()
         end
@@ -862,6 +875,11 @@ function Hub:SetOpen(open)
             Position = self._restPosition,
             BackgroundTransparency = 0,
         }):Play()
+        if self.shadow then
+            TweenService:Create(self.shadow, TweenInfo.new(0.48, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+                Position = self._restShadowPosition or (self._restPosition + UDim2.fromOffset(7, 8)),
+            }):Play()
+        end
         if self.winScale then
             TweenService:Create(self.winScale, TweenInfo.new(0.52, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
                 Scale = 1,
@@ -888,6 +906,11 @@ function Hub:SetOpen(open)
         })
         closeTween:Play()
         if self.shadow then
+            TweenService:Create(self.shadow, TweenInfo.new(0.27, Enum.EasingStyle.Quint, Enum.EasingDirection.In), {
+                Position = (self._restShadowPosition or self._restPosition) + UDim2.fromOffset(0, 12),
+            }):Play()
+        end
+        if self.shadow then
             TweenService:Create(self.shadow, TweenInfo.new(0.22), { BackgroundTransparency = 1 }):Play()
         end
         if self.activeDockVisible then
@@ -899,6 +922,7 @@ function Hub:SetOpen(open)
             if token == self._animToken and not self._open then
                 self.gui.Enabled = false
                 self.win.Visible = false
+                if self.shadow then self.shadow.Visible = false end
             end
         end)
     end
@@ -948,6 +972,11 @@ function Hub:BindKey(keyCode)
             conflict.keyLabel.TextColor3 = T.Dim
         end
         self:Notify("快捷键冲突，已从「" .. conflict.name .. "」移除", 2.4, false)
+    end
+
+    if keyCode == Enum.KeyCode.F2 or keyCode == Enum.KeyCode.F3 or keyCode == Enum.KeyCode.F4 then
+        self:Notify("F2–F4 是面板系统键，换一个按键", 2.2, false)
+        return true
     end
 
     entry.keyCode = keyCode
@@ -1013,6 +1042,11 @@ function Hub:Tab(name, icon)
     }, page)
     pageLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
         page.CanvasSize = UDim2.new(0, 0, 0, pageLayout.AbsoluteContentSize.Y + 18)
+    end)
+    task.defer(function()
+        if page.Parent then
+            page.CanvasSize = UDim2.new(0, 0, 0, pageLayout.AbsoluteContentSize.Y + 18)
+        end
     end)
     mk("UIPadding", {
         PaddingLeft = UDim.new(0, 14), PaddingRight = UDim.new(0, 14),

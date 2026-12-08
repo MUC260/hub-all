@@ -12,15 +12,17 @@ loadstring(game:HttpGet("https://is.gd/mb8bqA", true))()
 
 | 短链 | 指向 |
 |---|---|
-| `https://is.gd/mb8bqA` | paste.c-net.org 直链 |
-| `https://tinyurl.com/2xrguw8a` | 同上 |
-| `https://is.gd/rM3M6K` | dpaste.com |
+| `https://is.gd/mb8bqA` | v2.0 paste.c-net.org 直链 |
+| `https://tinyurl.com/2xrguw8a` | v2.0 备用 |
+| `https://is.gd/rM3M6K` | v2.0 dpaste.com |
 
-多源自动 fallback 的加载器：`dist/loader.luau`，直接执行即可，会依次尝试并报出每个源失败的原因。
+最新 UI v2.2： [https://paste.c-net.org/LeapingConnor](https://paste.c-net.org/LeapingConnor)（已逐字节核对下载 111096 B 与本地文件一致）。
+
+多源自动 fallback 的旧版加载器：`dist/loader.luau`，它指向 v2.0；运行 v2.2 请用上方新链接。
 
 ## UI 与快捷键
 
-v2.1 是 Liquid Glass 风格：磨砂半透明面板、渐变高光、弹性入场、切页淡入、Toast 提示和常驻运行状态 Dock。
+v2.2 是 Liquid Glass 风格：磨砂半透明面板、渐变高光、弹性入场、切页淡入、Toast 提示和常驻运行状态 Dock。
 
 | 键 | 作用 |
 |---|---|

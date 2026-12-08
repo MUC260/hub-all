@@ -1,4 +1,4 @@
-# Hub-All.luau 使用说明（v2.1 Liquid Glass UI）
+# Hub-All.luau 使用说明（v2.2 Liquid Glass UI）
 
 > 成品位置：`D:\ds4.1\gh\dist\Hub-All.luau`（2254 行 / 77 KB / 单文件）
 > 来源：`D:\ds4.1\gh\template\` 六个模板合并重构
